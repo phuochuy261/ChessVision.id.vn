@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+
+# Build artifacts
+dist/
+frontend/dist/
+*.tsbuildinfo
+
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Local configuration and database files
+.env
+.env.*
+!.env.example
+prisma/*.db-journal
+
+# Temporary and editor files
+tmp/
+.docx_qa_*/
+~$*
+.DS_Store
+Thumbs.db
+
+# Generated recognition/debug output
+outputs/recognition/
+outputs/debug/
+
+# Large local artifacts (keep the files locally; do not commit them)
+*.pth
+dataset_2d/
+engines/*.exe
+
+# Deployment-only local state
+models/*
+!models/README.md
+prisma/*.db
+*.log

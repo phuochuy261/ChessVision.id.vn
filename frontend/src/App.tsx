@@ -1,0 +1,69 @@
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider } from './context/AuthContext';
+import ProtectedRoute from './components/ProtectedRoute';
+import Login from './pages/Login';
+import Register from './pages/Register';
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
+import Dashboard from './pages/Dashboard';
+import GameAnalysis from './pages/GameAnalysis';
+import PlayChess from './pages/PlayChess';
+import AppShell from './components/layout/AppShell';
+import SettingsPage from './pages/Settings';
+import { ThemeProvider } from './context/ThemeContext';
+import { EngineProvider } from './context/EngineContext';
+
+function App() {
+  return (
+    <ThemeProvider><EngineProvider><AuthProvider>
+      <Router>
+        <Routes>
+          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route
+            path="/settings"
+            element={<ProtectedRoute><AppShell><SettingsPage /></AppShell></ProtectedRoute>}
+          />
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute>
+                <AppShell><Dashboard /></AppShell>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/analysis/:id"
+            element={
+              <ProtectedRoute>
+                <AppShell><GameAnalysis /></AppShell>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/play/:mode"
+            element={
+              <ProtectedRoute>
+                <AppShell><PlayChess /></AppShell>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/recognition"
+            element={
+              <ProtectedRoute>
+                <AppShell><PlayChess initialRecognitionMode /></AppShell>
+              </ProtectedRoute>
+            }
+          />
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        </Routes>
+      </Router>
+    </AuthProvider></EngineProvider></ThemeProvider>
+  );
+}
+
+export default App;

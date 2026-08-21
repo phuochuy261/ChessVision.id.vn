@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: chessvision-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 5000
+      - key: DATABASE_URL
+        value: file:/tmp/chessvision.db
+      - key: CLIENT_URL
+        value: https://chessvision.id.vn,https://www.chessvision.id.vn
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: STOCKFISH_THREADS
+        value: 1
+      - key: STOCKFISH_HASH
+        value: 32
+      - key: STOCKFISH_DEPTH
+        value: 12
+      - key: STOCKFISH_MOVETIME
+        value: 1200
+      - key: MODEL_URL
+        sync: false

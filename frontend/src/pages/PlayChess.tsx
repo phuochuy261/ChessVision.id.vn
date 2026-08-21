@@ -1,0 +1,1069 @@
+import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { Chess, type Square } from 'chess.js';
+import { Chessboard, defaultPieces, type Arrow } from 'react-chessboard';
+import { Bot, Brain, Camera, Circle, Clipboard, Users } from 'lucide-react';
+import PromotionPicker from '../components/chess/PromotionPicker';
+import { api, getErrorMessage } from '../lib/api';
+import { requiresPromotion, type PendingPromotion, type PromotionPiece } from '../lib/promotion';
+import { useEngine } from '../context/EngineContext';
+
+type Mode = 'computer' | 'practice' | 'two-player';
+
+interface PositionAnalysis {
+  bestMoveUci: string;
+  bestMove: string;
+  depth: number;
+}
+
+interface TimelineMove {
+  uci: string;
+  san: string;
+}
+
+const BOT_LEVELS = [
+  { id: 'beginner', name: 'Người mới · 800', skillLevel: 0, depth: 6, noise: 0.55 },
+  { id: 'easy', name: 'Dễ · 1000', skillLevel: 4, depth: 8, noise: 0.30 },
+  { id: 'medium', name: 'Trung bình · 1200', skillLevel: 8, depth: 10, noise: 0.15 },
+  { id: 'advanced', name: 'Nâng cao · 1500', skillLevel: 14, depth: 14, noise: 0.05 },
+  { id: 'stockfish', name: 'Stockfish 18 Native (AVX-VNNI) · ~3500+', skillLevel: 20, depth: 18, noise: 0 },
+] as const;
+
+export default function PlayChess({ initialRecognitionMode = false }: { initialRecognitionMode?: boolean }) {
+  const navigate = useNavigate();
+  const { engineSource, setEngineSource } = useEngine();
+  const { mode: rawMode } = useParams();
+  const mode: Mode = rawMode === 'computer' ? 'computer' : rawMode === 'two-player' ? 'two-player' : 'practice';
+  const chessRef = useRef(new Chess());
+  const requestId = useRef(0);
+  const workspace = initialRecognitionMode ? 'recognition' : mode;
+  const previousModeRef = useRef<string>(workspace);
+  const timelineRef = useRef<TimelineMove[]>([]);
+  const timelineIndexRef = useRef(0);
+  const [fen, setFen] = useState(chessRef.current.fen());
+  const [status, setStatus] = useState('Trắng đi');
+  const [thinking, setThinking] = useState(false);
+  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
+  const [stockfishOn, setStockfishOn] = useState(true);
+  const [analysis, setAnalysis] = useState<PositionAnalysis | null>(null);
+  const [botLevel, setBotLevel] = useState('stockfish');
+  const [timeline, setTimeline] = useState<TimelineMove[]>([]);
+  const [timelineIndex, setTimelineIndex] = useState(0);
+  const [setupMode, setSetupMode] = useState(initialRecognitionMode);
+  const [setupFen, setSetupFen] = useState(chessRef.current.fen());
+  const [setupTurn, setSetupTurn] = useState<'w' | 'b'>('w');
+  const [showTurnPicker, setShowTurnPicker] = useState(false);
+  const [selectedSetupPiece, setSelectedSetupPiece] = useState<{ color: 'w'|'b'; type: 'k'|'q'|'r'|'b'|'n'|'p' } | null>(null);
+  const [draggedSetupSquare, setDraggedSetupSquare] = useState<string | null>(null);
+  const [setupCastling] = useState({ K: true, Q: true, k: true, q: true });
+  const [boardOrientation, setBoardOrientation] = useState<'white' | 'black'>('white');
+  const [autoFlip, setAutoFlip] = useState(true);
+  const [setupBoardOrientation, setSetupBoardOrientation] = useState<'white' | 'black'>('white');
+  const [imageOrientation, setImageOrientation] = useState<'auto' | 'white' | 'black'>('auto');
+  const [analyzingGame, setAnalyzingGame] = useState(false);
+  const [inputFen, setInputFen] = useState('');
+  const [predictingFen, setPredictingFen] = useState(false);
+  const [fenMessage, setFenMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const initialFenRef = useRef(chessRef.current.fen());
+
+  const updatePosition = () => {
+    const chess = chessRef.current;
+    setFen(chess.fen());
+    const ending = getGameEnding(chess);
+    setStatus(ending || (chess.turn() === 'w' ? 'Trắng đi' : 'Đen đi'));
+    return ending;
+  };
+
+  const commitMove = (move: { from: string; to: string; promotion?: string; san: string }) => {
+    const entry: TimelineMove = { uci: `${move.from}${move.to}${move.promotion || ''}`, san: move.san };
+    const next = [...timelineRef.current.slice(0, timelineIndexRef.current), entry];
+    timelineRef.current = next;
+    timelineIndexRef.current = next.length;
+    setTimeline(next);
+    setTimelineIndex(next.length);
+  };
+
+  const restoreTimeline = (nextIndex: number) => {
+    if (pendingPromotion) return;
+    const bounded = Math.max(0, Math.min(timelineRef.current.length, nextIndex));
+    const chess = new Chess(initialFenRef.current);
+    for (const item of timelineRef.current.slice(0, bounded)) {
+      const promotion = item.uci[4];
+      chess.move({
+        from: item.uci.slice(0, 2),
+        to: item.uci.slice(2, 4),
+        ...(promotion ? { promotion } : {}),
+      });
+    }
+    requestId.current += 1;
+    chessRef.current = chess;
+    timelineIndexRef.current = bounded;
+    setTimelineIndex(bounded);
+    setAnalysis(null);
+    setThinking(false);
+    updatePosition();
+    if (mode === 'two-player' && autoFlip) {
+      setBoardOrientation(chess.turn() === 'w' ? 'white' : 'black');
+    }
+  };
+
+  useEffect(() => {
+    if (setupMode || pendingPromotion || mode !== 'practice' || !stockfishOn || chessRef.current.isGameOver()) {
+      setAnalysis(null);
+      setThinking(false);
+      return;
+    }
+    const id = ++requestId.current;
+    setThinking(true);
+    const request = engineSource === 'online' ? analyzeOnline(fen) : api.post('/api/games/analyze-position', { fen, depth: 14 }).then(r => r.data.data);
+    request
+      .then((data) => { if (id === requestId.current) setAnalysis(data); })
+      .catch(() => { if (id === requestId.current) setAnalysis(null); })
+      .finally(() => { if (id === requestId.current) setThinking(false); });
+  }, [fen, mode, stockfishOn, engineSource, pendingPromotion, setupMode]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      if (thinking || pendingPromotion) return;
+      restoreTimeline(timelineIndexRef.current + (event.key === 'ArrowLeft' ? -1 : 1));
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [thinking, pendingPromotion]);
+
+  const askComputerToMove = async (positionFen: string) => {
+    setThinking(true);
+    try {
+      const level = BOT_LEVELS.find((item) => item.id === botLevel) || BOT_LEVELS[4];
+      const responseData = engineSource === 'online' ? await analyzeOnline(positionFen) : (await api.post('/api/games/analyze-position', {
+        fen: positionFen,
+        depth: level.depth,
+        skillLevel: level.skillLevel,
+        noise: level.noise,
+      })).data.data;
+      const uci = responseData.bestMoveUci as string;
+      if (!uci || chessRef.current.fen() !== positionFen) return;
+      const move = chessRef.current.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' });
+      if (move) commitMove(move);
+      updatePosition();
+    } finally {
+      setThinking(false);
+    }
+  };
+
+  const onPieceDrop = ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => {
+    const chess = chessRef.current;
+    if (!targetSquare || chess.isGameOver() || thinking || pendingPromotion) return false;
+    if (mode === 'computer' && chess.turn() !== 'w') return false;
+    try {
+      const piece = chess.get(sourceSquare as Square);
+      if (requiresPromotion(piece, targetSquare)) {
+        const isLegal = chess.moves({ square: sourceSquare as Square, verbose: true })
+          .some((candidate) => candidate.to === targetSquare && Boolean(candidate.promotion));
+        if (!isLegal) return false;
+        requestId.current += 1;
+        setThinking(false);
+        setAnalysis(null);
+        setPendingPromotion({ from: sourceSquare, to: targetSquare, color: piece.color });
+        setStatus('Chọn quân phong cấp để hoàn tất nước đi');
+        return true;
+      }
+
+      const move = chess.move({ from: sourceSquare, to: targetSquare });
+      if (!move) return false;
+      finishPlayerMove(move);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const finishPlayerMove = (move: { from: string; to: string; promotion?: string; san: string }) => {
+    const chess = chessRef.current;
+    commitMove(move);
+    const ending = updatePosition();
+    if (mode === 'two-player' && autoFlip) {
+      setBoardOrientation(chess.turn() === 'w' ? 'white' : 'black');
+    } else if (!ending && mode === 'computer' && chess.turn() === 'b') {
+      void askComputerToMove(chess.fen());
+    }
+  };
+
+  const completePromotion = (promotion: PromotionPiece) => {
+    if (!pendingPromotion) return;
+    try {
+      const move = chessRef.current.move({
+        from: pendingPromotion.from,
+        to: pendingPromotion.to,
+        promotion,
+      });
+      if (!move) return;
+      setPendingPromotion(null);
+      finishPlayerMove(move);
+    } catch {
+      setStatus('Không thể hoàn tất nước phong cấp');
+    }
+  };
+
+  const reset = () => {
+    if (pendingPromotion) return;
+    requestId.current += 1;
+    initialFenRef.current = new Chess().fen();
+    chessRef.current = new Chess(initialFenRef.current);
+    timelineRef.current = [];
+    timelineIndexRef.current = 0;
+    setTimeline([]);
+    setTimelineIndex(0);
+    setAnalysis(null);
+    setThinking(false);
+    setBoardOrientation('white');
+    updatePosition();
+  };
+
+  useEffect(() => {
+    if (previousModeRef.current === workspace) return;
+    previousModeRef.current = workspace;
+    requestId.current += 1;
+    const freshGame = new Chess();
+    initialFenRef.current = freshGame.fen();
+    chessRef.current = freshGame;
+    timelineRef.current = [];
+    timelineIndexRef.current = 0;
+    setFen(freshGame.fen());
+    setStatus('Trắng đi');
+    setTimeline([]);
+    setTimelineIndex(0);
+    setAnalysis(null);
+    setThinking(false);
+    setPendingPromotion(null);
+    setSetupMode(initialRecognitionMode);
+    setShowTurnPicker(false);
+    setBoardOrientation('white');
+    if (mode === 'practice') setStockfishOn(true);
+  }, [workspace, initialRecognitionMode, mode]);
+
+  useEffect(() => {
+    if (!initialRecognitionMode) return;
+    const imported = sessionStorage.getItem('recognitionFen');
+    if (!imported) return;
+    sessionStorage.removeItem('recognitionFen');
+    setInputFen(imported);
+    setSetupFen(`${imported.split(' ')[0]} w - - 0 1`);
+    setSetupTurn('w');
+    setSetupMode(true);
+    setFenMessage({ type: 'success', text: 'AI đã nhận diện ảnh. Hãy kiểm tra bàn cờ trước khi bắt đầu.' });
+  }, [initialRecognitionMode]);
+
+  const toggleBoardOrientation = () => {
+    if (pendingPromotion) return;
+    setBoardOrientation((prev) => (prev === 'white' ? 'black' : 'white'));
+  };
+
+  const handleAnalyzeGame = async () => {
+    if (pendingPromotion) return;
+    const chess = chessRef.current;
+    if (chess.history().length === 0) {
+      setStatus('Chưa có nước đi nào để phân tích ván đấu');
+      return;
+    }
+    setAnalyzingGame(true);
+    try {
+      const pgn = chess.pgn();
+      const res = await api.post('/api/games/analyze', { pgn, engineSource });
+      const game = res.data.data.game;
+      navigate(`/analysis/${game.id}`);
+    } catch (err) {
+      setStatus('Không thể phân tích ván đấu. Vui lòng thử lại.');
+    } finally {
+      setAnalyzingGame(false);
+    }
+  };
+
+  const enterSetup = () => { if (pendingPromotion) return; requestId.current += 1; setThinking(false); setAnalysis(null); setSetupMode(true); setShowTurnPicker(false); setSetupFen(chessRef.current.fen()); setSetupTurn(chessRef.current.turn()); setSetupBoardOrientation(boardOrientation); };
+  const clearSetup = () => { setShowTurnPicker(false); setSetupFen('8/8/8/8/8/8/8/8 w - - 0 1'); };
+  const onSetupDrop = ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => {
+    setDraggedSetupSquare(null);
+    if (!targetSquare) { removeSetupAt(sourceSquare); return true; }
+    const piece = getPlacementPiece(setupFen.split(' ')[0], sourceSquare);
+    if (!piece) return false;
+    let placement = editPlacement(setupFen.split(' ')[0], sourceSquare, ' ');
+    placement = editPlacement(placement, targetSquare, piece.color === 'w' ? piece.type.toUpperCase() : piece.type);
+    setSetupFen(`${placement} ${setupTurn} - - 0 1`);
+    return true;
+  };
+  const placeSetupPiece = (square: string, piece = selectedSetupPiece) => {
+    if (!piece) return;
+    const parts=setupFen.split(' '); parts[0]=editPlacement(parts[0], square, piece.color === 'w' ? piece.type.toUpperCase() : piece.type); parts[1]=setupTurn; parts[2]=Object.entries(setupCastling).filter(([,v])=>v).map(([k])=>k).join('')||'-'; parts[3]='-'; parts[4]='0'; parts[5]='1'; setSetupFen(parts.join(' '));
+  };
+  const onSetupBoardDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault(); const pieceData=event.dataTransfer.getData('application/chess-piece'); if (!pieceData) return;
+    const rect=event.currentTarget.getBoundingClientRect();
+    const isBlack = setupBoardOrientation === 'black';
+    const fileIdx = Math.floor((event.clientX-rect.left)/(rect.width/8));
+    const rankIdx = Math.floor((event.clientY-rect.top)/(rect.height/8));
+    const file = isBlack ? 7 - fileIdx : fileIdx;
+    const rank = isBlack ? rankIdx : 7 - rankIdx;
+    if (file>=0&&file<8&&rank>=0&&rank<8) placeSetupPiece(`${'abcdefgh'[file]}${rank+1}`, JSON.parse(pieceData));
+  };
+  const selectSetupPiece = (piece: { color: 'w'|'b'; type: 'k'|'q'|'r'|'b'|'n'|'p' }) => setSelectedSetupPiece(piece);
+  const removeSetupAt = (square: string) => { const parts=setupFen.split(' '); parts[0]=editPlacement(parts[0], square, ' '); parts[1]=setupTurn; setSetupFen(parts.join(' ')); };
+  const rotateSetupPosition180 = () => {
+    const parts = setupFen.split(' ');
+    const rows = expandPlacement(parts[0]);
+    if (!rows) return;
+    const rotated = rows.slice().reverse().map((row) => compressRank(row.split('').reverse().join(''))).join('/');
+    setSetupFen(`${rotated} ${setupTurn} - - 0 1`);
+    setShowTurnPicker(false);
+    setSelectedSetupPiece(null);
+    setFenMessage({ type: 'success', text: 'Đã đảo vị trí quân cờ 180°. Màu quân và bên đến lượt không thay đổi.' });
+  };
+  const dropSetupPieceInTrash = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (draggedSetupSquare) removeSetupAt(draggedSetupSquare);
+    setDraggedSetupSquare(null);
+    setSelectedSetupPiece(null);
+  };
+  /* Legacy prompt flow removed.
+    const validationError = validateSetupPlacement(setupFen.split(' ')[0]);
+    if (validationError) {
+      setFenMessage({ type: 'error', text: validationError || 'Vị trí không hợp lệ.' });
+      return;
+    }
+    try {
+      new Chess(`${setupFen.split(' ')[0]} ${setupTurn} - - 0 1`);
+    } catch {
+      setFenMessage({ type: 'error', text: 'Vị trí không hợp lệ theo luật cờ vua. Hãy chỉnh lại bàn cờ.' });
+      return;
+    }
+    try {
+      const board = new Chess(setupFen); const pieces = board.board().flat().filter(Boolean) as any[];
+      if (pieces.filter(x => x.type === 'k').length !== 2) { setStatus('Vị trí cần có đủ Vua trắng và Vua đen'); return; }
+      const whiteKings = pieces.filter(x => x.type === 'k' && x.color === 'w').length;
+      const blackKings = pieces.filter(x => x.type === 'k' && x.color === 'b').length;
+      if (whiteKings !== 1 || blackKings !== 1) { setStatus('Vị trí không hợp lệ: mỗi bên phải có đúng một Vua'); return; }
+      const turnChoice = window.prompt('Chọn bên đi trước: nhập W (Trắng) hoặc B (Đen)', setupTurn === 'w' ? 'W' : 'B');
+      if (turnChoice && !['w','b'].includes(turnChoice.trim().toLowerCase())) { setStatus('Lượt đi không hợp lệ'); return; }
+      if (!turnChoice) { setStatus('Bạn chưa chọn lượt đi; vị trí chưa được bắt đầu.'); return; }
+      const startColor = turnChoice?.trim().toLowerCase() === 'b' ? 'b' : 'w';
+      const parts = setupFen.split(' '); parts[1] = startColor; initialFenRef.current = parts.join(' '); chessRef.current = new Chess(initialFenRef.current);
+      timelineRef.current = []; timelineIndexRef.current = 0; setTimeline([]); setTimelineIndex(0); setSetupMode(false); setAnalysis(null);
+      // The side to move and the viewer's orientation are independent.
+      // Preserve the image/setup perspective so the bottom side always moves
+      // forward on screen: White toward rank 8, Black toward rank 1.
+      setBoardOrientation(setupBoardOrientation);
+      updatePosition();
+    } catch { setStatus('Vị trí bàn cờ không hợp lệ'); }
+  };
+
+  */
+  const requestSetupStart = () => {
+    const placement = setupFen.split(' ')[0];
+    const validationError = validateSetupPlacement(placement);
+    if (validationError) {
+      setFenMessage({ type: 'error', text: validationError });
+      return;
+    }
+    try {
+      new Chess(`${placement} w - - 0 1`);
+      setFenMessage(null);
+      setShowTurnPicker(true);
+    } catch {
+      setFenMessage({ type: 'error', text: 'Vị trí không hợp lệ theo luật cờ vua. Hãy chỉnh lại bàn cờ.' });
+    }
+  };
+
+  const confirmSetupStart = (startColor: 'w' | 'b') => {
+    const placement = setupFen.split(' ')[0];
+    const startFen = `${placement} ${startColor} - - 0 1`;
+    try {
+      const board = new Chess(startFen);
+      requestId.current += 1;
+      setSetupTurn(startColor);
+      initialFenRef.current = board.fen();
+      chessRef.current = board;
+      timelineRef.current = [];
+      timelineIndexRef.current = 0;
+      setTimeline([]);
+      setTimelineIndex(0);
+      setSetupMode(false);
+      setShowTurnPicker(false);
+      setAnalysis(null);
+      setThinking(false);
+      setPendingPromotion(null);
+      setFenMessage(null);
+      setBoardOrientation(setupBoardOrientation);
+      updatePosition();
+      if (mode === 'computer' && startColor === 'b' && !board.isGameOver()) {
+        window.setTimeout(() => void askComputerToMove(board.fen()), 0);
+      }
+    } catch {
+      setFenMessage({ type: 'error', text: 'Không thể bắt đầu từ vị trí này.' });
+      setShowTurnPicker(false);
+    }
+  };
+  const startFromSetup = requestSetupStart;
+
+  const applyFenString = (targetFen: string) => {
+    if (pendingPromotion) return;
+    let trimmed = targetFen.trim();
+    if (!trimmed) {
+      setFenMessage({ type: 'error', text: 'Vui lòng nhập chuỗi FEN hợp lệ' });
+      return;
+    }
+    if (trimmed.split(' ').length === 1 && trimmed.includes('/')) {
+      trimmed = `${trimmed} w - - 0 1`;
+    }
+    try {
+      const testChess = new Chess(trimmed);
+      requestId.current += 1;
+      initialFenRef.current = testChess.fen();
+      chessRef.current = testChess;
+      timelineRef.current = [];
+      timelineIndexRef.current = 0;
+      setTimeline([]);
+      setTimelineIndex(0);
+      setAnalysis(null);
+      setThinking(false);
+      if (setupMode) {
+        setSetupFen(testChess.fen());
+        setSetupTurn(testChess.turn());
+      }
+      // Applying a FEN must not rotate the viewer's board based on whose turn it is.
+      updatePosition();
+      setFenMessage({ type: 'success', text: 'Đã cập nhật vị trí bàn cờ từ chuỗi FEN thành công!' });
+    } catch {
+      setFenMessage({ type: 'error', text: 'Chuỗi FEN không hợp lệ hoặc thiếu Vua (K/k). Vui lòng kiểm tra lại.' });
+    }
+  };
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (pendingPromotion) return;
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setFenMessage({ type: 'error', text: 'Vui lòng chọn file định dạng hình ảnh (PNG, JPG, WEBP)' });
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      const base64Data = event.target?.result as string;
+      if (!base64Data) return;
+
+      setPredictingFen(true);
+      setFenMessage(null);
+      try {
+        const res = await api.post('/api/games/predict-fen', { imageBase64: base64Data, orientation: imageOrientation });
+        const predictedFen = res.data?.data?.fen;
+        if (predictedFen) {
+          const debug = res.data?.data?.debug;
+          console.debug('[predict-fen]', debug);
+          setInputFen(predictedFen);
+          const placement = predictedFen.split(' ')[0];
+          setSetupFen(`${placement} w - - 0 1`);
+          setSetupTurn('w');
+          const detectedOrientation: 'white' | 'black' = debug?.orientation === 'black' ? 'black' : 'white';
+          setSetupBoardOrientation(detectedOrientation);
+          setShowTurnPicker(false);
+          setSetupMode(true);
+          if (debug?.orientationAmbiguous) {
+            setTimeout(() => setFenMessage({ type: 'success', text: 'AI chưa chắc chắn về hướng. Hệ thống sẽ dùng hướng đang hiển thị; bạn vẫn có thể Bắt đầu hoặc Xoay bàn nếu cần.' }), 0);
+          }
+          setFenMessage({ type: 'success', text: '✨ AI đã nhận diện vị trí bàn cờ từ ảnh thành công!' });
+        }
+      } catch (err) {
+        setFenMessage({ type: 'error', text: getErrorMessage(err, 'Không thể nhận diện hình ảnh bàn cờ') });
+      } finally {
+        setPredictingFen(false);
+        e.target.value = '';
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const recognizeClipboardImage = (image: Blob) => {
+    if (pendingPromotion) return;
+    if (!image.type.startsWith('image/')) {
+      setFenMessage({ type: 'error', text: 'Clipboard không chứa hình ảnh hợp lệ.' });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const base64Data = reader.result as string;
+      if (!base64Data) return;
+      setPredictingFen(true);
+      setFenMessage(null);
+      try {
+        const res = await api.post('/api/games/predict-fen', { imageBase64: base64Data, orientation: imageOrientation });
+        const predictedFen = res.data?.data?.fen;
+        if (!predictedFen) throw new Error('AI không trả về FEN');
+        const debug = res.data?.data?.debug;
+        const detectedOrientation: 'white' | 'black' = debug?.orientation === 'black' ? 'black' : 'white';
+        console.debug('[predict-fen:clipboard]', debug);
+        setInputFen(predictedFen);
+        setSetupFen(`${predictedFen.split(' ')[0]} w - - 0 1`);
+        setSetupTurn('w');
+        setSetupBoardOrientation(detectedOrientation);
+        setShowTurnPicker(false);
+        setSetupMode(true);
+        setFenMessage(debug?.orientationAmbiguous
+          ? { type: 'success', text: 'AI chưa chắc chắn về hướng. Hệ thống sẽ dùng hướng đang hiển thị; bạn vẫn có thể Bắt đầu hoặc Xoay bàn nếu cần.' }
+          : { type: 'success', text: `Đã dán ảnh và nhận diện góc nhìn ${detectedOrientation === 'white' ? 'Trắng' : 'Đen'}.` });
+      } catch (err) {
+        setFenMessage({ type: 'error', text: getErrorMessage(err, 'Không thể nhận diện ảnh từ clipboard') });
+      } finally {
+        setPredictingFen(false);
+      }
+    };
+    reader.onerror = () => setFenMessage({ type: 'error', text: 'Không thể đọc ảnh từ clipboard.' });
+    reader.readAsDataURL(image);
+  };
+
+  const pasteImageFromClipboard = async () => {
+    try {
+      if (!navigator.clipboard?.read) throw new Error('Trình duyệt không hỗ trợ đọc ảnh clipboard');
+      const clipboardItems = await navigator.clipboard.read();
+      for (const item of clipboardItems) {
+        const imageType = item.types.find((type) => type.startsWith('image/'));
+        if (imageType) {
+          recognizeClipboardImage(await item.getType(imageType));
+          return;
+        }
+      }
+      setFenMessage({ type: 'error', text: 'Clipboard hiện không có ảnh. Hãy chụp màn hình rồi thử lại.' });
+    } catch (err) {
+      setFenMessage({ type: 'error', text: getErrorMessage(err, 'Không thể đọc clipboard. Bạn có thể nhấn Ctrl+V để dán ảnh.') });
+    }
+  };
+
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const imageItem = Array.from(event.clipboardData?.items || []).find((item) => item.type.startsWith('image/'));
+      const image = imageItem?.getAsFile();
+      if (!image) return;
+      event.preventDefault();
+      recognizeClipboardImage(image);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [imageOrientation]);
+
+  const arrows: Arrow[] = analysis?.bestMoveUci && stockfishOn
+    ? [{ startSquare: analysis.bestMoveUci.slice(0, 2), endSquare: analysis.bestMoveUci.slice(2, 4), color: '#3b82f6' }]
+    : [];
+  const boardPosition = pendingPromotion
+    ? createPendingBoardPosition(fen, pendingPromotion)
+    : fen;
+  const visibleMoves = timeline.slice(0, timelineIndex);
+  const notationRows = Array.from({ length: Math.ceil(visibleMoves.length / 2) }, (_, index) => ({
+    number: index + 1,
+    white: visibleMoves[index * 2]?.san,
+    black: visibleMoves[index * 2 + 1]?.san,
+  }));
+
+  if (setupMode) return (
+    <div className="ui-fade-in">
+      <div className="mx-auto max-w-[900px]">
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <button type="button" onClick={() => navigate('/dashboard')} className="mb-1 inline-flex items-center gap-1 text-sm font-semibold text-gray-400 transition hover:text-white cursor-pointer">← Về Dashboard</button>
+            <h1 className="text-xl font-bold text-white">Xếp bàn cờ</h1>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={() => setSetupBoardOrientation((prev) => (prev === 'white' ? 'black' : 'white'))} title="Chỉ đổi góc nhìn, không thay đổi ô của quân" className="rounded-lg border border-border-dark bg-bg-panel-light px-3 py-2 text-xs font-bold text-white hover:bg-border-dark">
+              Xoay góc nhìn · {setupBoardOrientation === 'white' ? 'Trắng dưới' : 'Đen dưới'}
+            </button>
+            <button type="button" onClick={rotateSetupPosition180} title="Chuyển mỗi quân sang ô đối diện qua tâm bàn cờ, không đổi màu" className="rounded-lg border border-[#7FA650]/40 bg-[#7FA650]/10 px-3 py-2 text-xs font-bold text-[#b9d59a] hover:bg-[#7FA650]/20">
+              Đảo vị trí 180°
+            </button>
+          </div>
+        </div>
+
+        {/* FEN Input & AI Image Upload Bar inside Setup Mode */}
+        <div className="mb-4 rounded-2xl border border-white/[0.08] bg-[#202020] p-4 shadow-lg">
+          <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
+            <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-gray-400 whitespace-nowrap">Chuỗi FEN:</span>
+              <input
+                type="text"
+                value={inputFen}
+                onChange={(e) => setInputFen(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') applyFenString(inputFen); }}
+                placeholder="Dán chuỗi FEN (vd: r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3)..."
+                className="h-10 min-w-0 flex-1 rounded-xl border border-white/10 bg-[#181818] px-3 text-xs font-mono text-white placeholder-gray-600 outline-none transition focus:border-brand-primary/70 focus:ring-2 focus:ring-brand-primary/10"
+              />
+              <button
+                type="button"
+                onClick={() => applyFenString(inputFen)}
+                className="h-10 rounded-xl bg-brand-primary px-4 text-xs font-bold text-bg-dark transition hover:brightness-110 cursor-pointer whitespace-nowrap"
+              >
+                Áp dụng FEN
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+              <select
+                value={imageOrientation}
+                onChange={(e) => setImageOrientation(e.target.value as 'auto' | 'white' | 'black')}
+                disabled={predictingFen}
+                aria-label="Góc nhìn của ảnh bàn cờ"
+                className="h-10 min-w-0 rounded-xl border border-white/10 bg-[#181818] px-3 text-xs font-semibold text-gray-200 outline-none focus:border-brand-primary/70"
+              >
+                <option value="auto">Ảnh: Tự nhận diện hướng</option>
+                <option value="white">Ảnh: Trắng ở dưới</option>
+                <option value="black">Ảnh: Đen ở dưới</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => void pasteImageFromClipboard()}
+                disabled={predictingFen}
+                title="Dán ảnh từ clipboard (Ctrl+V)"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-xs font-bold text-gray-200 transition hover:border-white/20 hover:bg-white/[0.08] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                <Clipboard size={14}/> Dán ảnh
+              </button>
+              <label className="relative inline-flex h-10 items-center gap-1.5 rounded-xl border border-brand-primary/40 bg-brand-primary/10 px-3 text-xs font-bold text-[#b9d59a] transition hover:bg-brand-primary/20 cursor-pointer whitespace-nowrap">
+                {predictingFen ? (
+                  <>
+                    <span className="animate-spin text-sm">⏳</span>
+                    <span>AI đang phân tích ảnh...</span>
+                  </>
+                ) : (
+                  <>
+                    <Camera size={14}/>
+                    <span>Upload ảnh bàn cờ</span>
+                  </>
+                )}
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={predictingFen}
+                  onChange={handleImageUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+          </div>
+
+          {fenMessage && (
+            <div className={`mt-2 rounded-md px-3 py-1.5 text-xs font-semibold flex items-center justify-between transition-all ${
+              fenMessage.type === 'success' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-red-500/20 text-red-300 border border-red-500/30'
+            }`}>
+              <span>{fenMessage.text}</span>
+              <button onClick={() => setFenMessage(null)} className="ml-2 text-gray-400 hover:text-white cursor-pointer">✕</button>
+            </div>
+          )}
+        </div>
+
+        <div className="mx-auto mt-4 grid w-full max-w-[760px] items-start gap-4 md:grid-cols-[525px_1fr]">
+          <div className="flex w-full max-w-[525px] flex-col">
+            <div className="relative aspect-square w-full overflow-hidden rounded-xl shadow-2xl" onDragOver={e=>e.preventDefault()} onDropCapture={onSetupBoardDrop} onDrop={onSetupBoardDrop}>
+              <Chessboard options={{id:'setup-board',position:placementToBoardPosition(setupFen.split(' ')[0]),boardOrientation:setupBoardOrientation,animationDurationInMs:160,showAnimations:true,dragActivationDistance:2,draggingPieceStyle:{filter:'drop-shadow(0 8px 10px rgba(0,0,0,.35))',transform:'scale(1.06)'},dropSquareStyle:{boxShadow:'inset 0 0 0 4px rgba(127,166,80,.72)'},allowDragging:true,allowDragOffBoard:true,onPieceDrag:({square}:{square:string|null})=>setDraggedSetupSquare(square),onPieceDrop:onSetupDrop,onSquareClick:({square}: {square:string})=>selectedSetupPiece ? placeSetupPiece(square) : removeSetupAt(square),darkSquareStyle:{backgroundColor:'#769656'},lightSquareStyle:{backgroundColor:'#eeeed2'}}}/>
+              {showTurnPicker && (
+              <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-[2px]">
+                <div role="dialog" aria-modal="true" aria-labelledby="turn-picker-title" className="ui-surface-enter w-full max-w-[430px] rounded-2xl border border-white/15 bg-bg-panel/95 p-5 shadow-2xl">
+                  <div className="text-center">
+                    <div id="turn-picker-title" className="text-xl font-extrabold text-white">Bên nào đến lượt?</div>
+                    <div className="mt-1 text-xs text-gray-400">Chọn người đi trước để bắt đầu ván cờ</div>
+                  </div>
+                  <div className="mt-5 grid grid-cols-3 gap-3">
+                    <button type="button" onClick={() => confirmSetupStart('w')} className="rounded-xl border-2 border-amber-300/70 bg-white px-2 py-4 text-gray-950 shadow-lg transition hover:-translate-y-0.5 hover:border-amber-300 cursor-pointer"><span className="mx-auto block h-11 w-11">{renderBoardPiece('wK')}</span><span className="mt-2 block text-sm font-extrabold">Trắng</span></button>
+                    <button type="button" onClick={() => confirmSetupStart('b')} className="rounded-xl border-2 border-slate-500 bg-slate-900 px-2 py-4 text-white shadow-lg transition hover:-translate-y-0.5 hover:border-purple-300 cursor-pointer"><span className="mx-auto block h-11 w-11">{renderBoardPiece('bK')}</span><span className="mt-2 block text-sm font-extrabold">Đen</span></button>
+                    <button type="button" onClick={() => setShowTurnPicker(false)} className="rounded-xl border-2 border-gray-600 bg-bg-dark px-2 py-4 text-gray-300 shadow-lg transition hover:-translate-y-0.5 hover:border-red-400 hover:text-white cursor-pointer"><span className="block text-3xl leading-none">✕</span><span className="mt-3 block text-sm font-extrabold">Hủy</span></button>
+                  </div>
+                </div>
+              </div>
+              )}
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              <button type="button" onClick={clearSetup} className="rounded-xl border border-red-400/30 bg-red-500/90 px-3 py-2.5 text-sm font-bold text-white shadow transition hover:bg-red-500 cursor-pointer">Xóa bàn cờ</button>
+              <button type="button" onClick={()=>initialRecognitionMode ? navigate('/dashboard') : setSetupMode(false)} className="rounded-xl border border-border-dark bg-bg-panel-light px-3 py-2.5 text-sm font-bold text-white transition hover:bg-border-dark cursor-pointer">Hủy</button>
+              <button type="button" onClick={startFromSetup} className="rounded-xl bg-brand-primary px-3 py-2.5 text-sm font-extrabold text-bg-dark shadow transition hover:brightness-110 cursor-pointer">Bắt đầu</button>
+            </div>
+          </div>
+          <aside className="rounded-2xl border border-white/10 bg-bg-panel p-3 shadow-xl">
+            <div className="mb-3 text-center"><div className="text-sm font-bold text-white">Khay quân cờ</div><div className="mt-0.5 text-[11px] text-gray-400">Kéo vào bàn hoặc chạm để chọn</div></div>
+            {([['w','Trắng'],['b','Đen']] as const).map(([color,label]) => (
+              <section key={color} className="mb-4 last:mb-0">
+                <div className="mb-2 flex items-center gap-2 text-xs font-bold text-gray-300"><span className={`h-2.5 w-2.5 rounded-full border ${color === 'w' ? 'border-gray-300 bg-white' : 'border-gray-500 bg-gray-950'}`} />{label}</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['k','q','r','b','n','p'] as const).map(type => {
+                    const piece={color,type}; const active=selectedSetupPiece?.color===color&&selectedSetupPiece?.type===type;
+                    const symbol=({k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'} as const)[type];
+                    return <button key={color+type} type="button" draggable onDragStart={e=>{selectSetupPiece(piece);e.dataTransfer.setData('application/chess-piece',JSON.stringify(piece));}} onClick={()=>selectSetupPiece(piece)} title={`${label} - ${type}`} className={`flex h-16 items-center justify-center rounded-xl border text-5xl leading-none transition hover:-translate-y-0.5 hover:shadow-lg cursor-grab active:cursor-grabbing ${color==='w'?'border-white/20 bg-slate-600 text-white [text-shadow:0_2px_2px_rgba(0,0,0,.8)]':'border-gray-300 bg-gray-100 text-gray-950'} ${active?'ring-2 ring-brand-primary ring-offset-2 ring-offset-bg-panel':''}`}>{symbol}</button>;
+                  })}
+                </div>
+              </section>
+            ))}
+            <div role="button" tabIndex={0} onClick={()=>setSelectedSetupPiece(null)} onDragOver={event=>{event.preventDefault();event.dataTransfer.dropEffect='move';}} onDrop={dropSetupPieceInTrash} className={`mt-4 flex min-h-24 flex-col items-center justify-center rounded-xl border-2 border-dashed px-3 py-3 text-center transition cursor-pointer ${draggedSetupSquare?'border-red-400 bg-red-500/20 text-red-200 scale-[1.02]':'border-gray-600 bg-bg-dark/50 text-gray-400 hover:border-red-400/70 hover:bg-red-500/10 hover:text-red-200'}`}>
+              <svg viewBox="0 0 24 24" aria-hidden="true" className="h-9 w-9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 10v6M14 10v6"/></svg>
+              <span className="mt-1 text-xs font-bold">Kéo quân vào đây để xóa</span><span className="mt-0.5 text-[10px] opacity-70">Hoặc chọn thùng rác rồi chạm quân</span>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="ui-fade-in">
+      <aside className="hidden">
+        <button onClick={() => navigate('/dashboard')} className="rounded-xl px-3 py-3 text-left text-sm font-bold text-gray-300 transition hover:bg-bg-panel-light hover:text-white cursor-pointer">← Dashboard</button>
+        <div className="my-3 border-t border-border-dark" />
+        <div className="px-2 text-[11px] font-bold uppercase tracking-widest text-gray-500">Chế độ chơi</div>
+        <nav className="mt-2 flex flex-col gap-2">
+          <button onClick={() => navigate('/play/computer')} className={`rounded-xl px-3 py-3 text-left text-sm font-bold transition cursor-pointer ${mode === 'computer' ? 'bg-brand-primary text-bg-dark shadow-lg' : 'bg-bg-dark/40 text-gray-300 hover:bg-bg-panel-light hover:text-white'}`}><span className="mr-2">♟</span>Đấu với máy</button>
+          <button onClick={() => navigate('/play/practice')} className={`rounded-xl px-3 py-3 text-left text-sm font-bold transition cursor-pointer ${mode === 'practice' ? 'bg-brand-primary text-bg-dark shadow-lg' : 'bg-bg-dark/40 text-gray-300 hover:bg-bg-panel-light hover:text-white'}`}><span className="mr-2">♞</span>Tự luyện</button>
+          <button onClick={() => navigate('/play/two-player')} className={`rounded-xl px-3 py-3 text-left text-sm font-bold transition cursor-pointer ${mode === 'two-player' ? 'bg-brand-primary text-bg-dark shadow-lg' : 'bg-bg-dark/40 text-gray-300 hover:bg-bg-panel-light hover:text-white'}`}><span className="mr-2">♚</span>Hai người</button>
+        </nav>
+        <div className="my-3 border-t border-border-dark" />
+        <div className="px-2 text-[11px] font-bold uppercase tracking-widest text-gray-500">Bàn cờ</div>
+        <div className="mt-2 flex flex-col gap-2">
+          <button onClick={reset} className="rounded-xl bg-bg-dark/40 px-3 py-3 text-left text-sm font-bold text-gray-300 transition hover:bg-bg-panel-light hover:text-white cursor-pointer">↻ Ván mới</button>
+          <button onClick={enterSetup} className="rounded-xl bg-purple-500/15 px-3 py-3 text-left text-sm font-bold text-purple-200 transition hover:bg-purple-500/25 cursor-pointer">✦ Xếp bàn cờ</button>
+        </div>
+        <div className="mt-auto rounded-xl border border-border-dark bg-bg-dark/40 p-3 text-xs leading-relaxed text-gray-500">Chọn chế độ hoặc xếp vị trí từ ảnh/FEN.</div>
+      </aside>
+      <header className="mx-auto mb-4 flex max-w-[1100px] flex-wrap items-center justify-between gap-3">
+        <div>
+          <button onClick={() => navigate('/dashboard')} className="text-sm text-gray-400 hover:text-white cursor-pointer">← Dashboard</button>
+          <h1 className="mt-1 text-xl font-bold text-white">
+            {initialRecognitionMode ? 'Chơi từ bàn cờ đã nhận diện' : mode === 'computer' ? 'Đấu với Stockfish' : mode === 'two-player' ? 'Chơi 2 người Offline (Pass & Play)' : 'Tự luyện với Stockfish'}
+          </h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {!initialRecognitionMode && <div className="flex rounded-lg bg-bg-panel p-1 border border-border-dark xl:hidden">
+            <button
+              onClick={() => navigate('/play/computer')}
+              className={`px-3 py-1.5 text-xs font-bold rounded-md transition-colors cursor-pointer ${mode === 'computer' ? 'bg-brand-primary text-bg-dark' : 'text-gray-400 hover:text-white'}`}
+            >
+              <Bot size={14} className="inline mr-1"/> Máy
+            </button>
+            <button
+              onClick={() => navigate('/play/practice')}
+              className={`px-3 py-1.5 text-xs font-bold rounded-md transition-colors cursor-pointer ${mode === 'practice' ? 'bg-brand-primary text-bg-dark' : 'text-gray-400 hover:text-white'}`}
+            >
+              <Brain size={14} className="inline mr-1"/> Tự luyện
+            </button>
+            <button
+              onClick={() => navigate('/play/two-player')}
+              className={`px-3 py-1.5 text-xs font-bold rounded-md transition-colors cursor-pointer ${mode === 'two-player' ? 'bg-brand-primary text-bg-dark' : 'text-gray-400 hover:text-white'}`}
+            >
+              <Users size={14} className="inline mr-1"/> 2 Người
+            </button>
+          </div>}
+
+          {(mode === 'practice' || !initialFenRef.current.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR')) && (
+            <button onClick={() => setStockfishOn((on) => !on)} className="rounded-lg bg-bg-panel-light px-3 py-2 text-sm font-bold text-white cursor-pointer border border-border-dark hover:bg-border-dark">
+              Gợi ý Stockfish: <Circle size={9} fill="currentColor" className={`ml-1 inline ${stockfishOn?'text-[#7FA650]':'text-[#777]'}`}/> {stockfishOn ? 'Bật' : 'Tắt'}
+            </button>
+          )}
+          {mode === 'computer' && engineSource === 'offline' && (
+            <select value={botLevel} onChange={(event) => setBotLevel(event.target.value)} aria-label="Mức sức mạnh Stockfish Native" className="rounded-lg bg-bg-panel-light px-3 py-2 text-sm font-bold text-white outline-none cursor-pointer">
+              {BOT_LEVELS.map((level) => <option key={level.id} value={level.id}>{level.name}</option>)}
+            </select>
+          )}
+          {mode === 'computer' && (
+            <div className={`rounded-lg border px-3 py-2 text-sm font-bold ${engineSource==='online'?'border-sky-400/25 bg-sky-500/10 text-sky-200':'border-[#7FA650]/30 bg-[#7FA650]/10 text-[#b9d59a]'}`} title="Elo chỉ là mức ước tính; sức mạnh thực tế phụ thuộc độ sâu, thời gian suy nghĩ và phần cứng máy chủ hoặc thiết bị">
+              {engineSource==='online'
+                ? 'Cloud · Elo ước tính 3200+'
+                : `Native · Elo ${BOT_LEVELS.find(level=>level.id===botLevel)?.name.match(/(?:~)?\d+\+?/)?.[0]||'ước tính'}`}
+            </div>
+          )}
+          {mode !== 'two-player' && (
+            <select
+              value={engineSource}
+              onChange={(e) => {
+                const val = e.target.value as 'offline' | 'online';
+                setEngineSource(val);
+              }}
+              className="rounded-lg bg-bg-panel-light px-3 py-2 text-sm font-bold text-white outline-none cursor-pointer"
+            >
+              <option value="offline">Stockfish 18 Native (AVX-VNNI)</option>
+              <option value="online">Chessify Stockfish Cloud (~3200+)</option>
+            </select>
+          )}
+          <button onClick={reset} className="rounded-lg bg-brand-primary px-3 py-2 text-sm font-bold text-bg-dark cursor-pointer">Ván mới</button>
+          <button onClick={enterSetup} className="rounded-lg bg-bg-panel-light px-3 py-2 text-sm font-bold text-white cursor-pointer">Xếp bàn cờ</button>
+        </div>
+      </header>
+
+      {/* FEN Input & AI Image Upload Bar */}
+      <div className="mx-auto mb-4 max-w-[1100px] rounded-2xl border border-white/[0.08] bg-[#202020] p-4 shadow-lg">
+        <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
+          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+            <span className="text-xs font-bold uppercase tracking-wider text-gray-400 whitespace-nowrap">Chuỗi FEN:</span>
+            <input
+              type="text"
+              value={inputFen}
+              onChange={(e) => setInputFen(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') applyFenString(inputFen); }}
+              placeholder="Dán chuỗi FEN (vd: r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3)..."
+              className="h-10 min-w-0 flex-1 rounded-xl border border-white/10 bg-[#181818] px-3 text-xs font-mono text-white placeholder-gray-600 outline-none transition focus:border-brand-primary/70 focus:ring-2 focus:ring-brand-primary/10"
+            />
+            <button
+              type="button"
+              onClick={() => applyFenString(inputFen)}
+              className="h-10 rounded-xl bg-brand-primary px-4 text-xs font-bold text-bg-dark transition hover:brightness-110 cursor-pointer whitespace-nowrap"
+            >
+              Áp dụng FEN
+            </button>
+          </div>
+
+            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+              <select
+                value={imageOrientation}
+                onChange={(e) => setImageOrientation(e.target.value as 'auto' | 'white' | 'black')}
+                disabled={predictingFen}
+                aria-label="Góc nhìn của ảnh bàn cờ"
+                className="h-10 min-w-0 rounded-xl border border-white/10 bg-[#181818] px-3 text-xs font-semibold text-gray-200 outline-none focus:border-brand-primary/70"
+              >
+                <option value="auto">Ảnh: Tự nhận diện hướng</option>
+                <option value="white">Ảnh: Trắng ở dưới</option>
+                <option value="black">Ảnh: Đen ở dưới</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => void pasteImageFromClipboard()}
+                disabled={predictingFen}
+                title="Dán ảnh từ clipboard (Ctrl+V)"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-xs font-bold text-gray-200 transition hover:border-white/20 hover:bg-white/[0.08] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                <Clipboard size={14}/> Dán ảnh
+              </button>
+              <label className="relative inline-flex h-10 items-center gap-1.5 rounded-xl border border-brand-primary/40 bg-brand-primary/10 px-3 text-xs font-bold text-[#b9d59a] transition hover:bg-brand-primary/20 cursor-pointer whitespace-nowrap">
+              {predictingFen ? (
+                <>
+                  <span className="animate-spin text-sm">⏳</span>
+                  <span>AI đang phân tích ảnh...</span>
+                </>
+              ) : (
+                <>
+                  <Camera size={14}/>
+                  <span>Upload ảnh bàn cờ</span>
+                </>
+              )}
+              <input
+                type="file"
+                accept="image/*"
+                disabled={predictingFen}
+                onChange={handleImageUpload}
+                className="hidden"
+              />
+            </label>
+          </div>
+        </div>
+
+        {fenMessage && (
+          <div className={`mt-2 rounded-md px-3 py-1.5 text-xs font-semibold flex items-center justify-between transition-all ${
+            fenMessage.type === 'success' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-red-500/20 text-red-300 border border-red-500/30'
+          }`}>
+            <span>{fenMessage.text}</span>
+            <button onClick={() => setFenMessage(null)} className="ml-2 text-gray-400 hover:text-white cursor-pointer">✕</button>
+          </div>
+        )}
+      </div>
+
+      <main className="mx-auto grid max-w-[1100px] gap-4 lg:grid-cols-[minmax(0,525px)_1fr]">
+        <div className="flex flex-col">
+          <div className="relative aspect-square w-full max-w-[525px] overflow-hidden rounded-lg shadow-2xl">
+            <Chessboard options={{
+              id: 'play-board',
+              position: setupMode ? setupFen : boardPosition,
+              boardOrientation: boardOrientation,
+              animationDurationInMs: 180,
+              showAnimations: true,
+              dragActivationDistance: 2,
+              draggingPieceStyle: { filter: 'drop-shadow(0 10px 12px rgba(0,0,0,.38))', transform: 'scale(1.07)' },
+              draggingPieceGhostStyle: { opacity: 0.22 },
+              dropSquareStyle: { boxShadow: 'inset 0 0 0 4px rgba(127,166,80,.72)' },
+              allowDragging: !pendingPromotion && !thinking,
+              onPieceDrop: setupMode ? onSetupDrop : onPieceDrop,
+              onSquareClick: setupMode ? ({ square }: { square: string }) => placeSetupPiece(square) : undefined,
+              arrows: setupMode || pendingPromotion ? [] : arrows,
+              boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1', gap: 0 },
+              darkSquareStyle: { backgroundColor: '#769656' },
+              lightSquareStyle: { backgroundColor: '#eeeed2' },
+            }} />
+            {pendingPromotion && (
+              <PromotionPicker
+                color={pendingPromotion.color}
+                square={pendingPromotion.to}
+                orientation={boardOrientation}
+                onSelect={completePromotion}
+              />
+            )}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <button type="button" title="Hoàn lui" onClick={() => restoreTimeline(timelineIndex - 1)} disabled={timelineIndex === 0 || thinking || Boolean(pendingPromotion)} className="rounded-lg bg-bg-panel-light px-4 py-2 text-lg text-white disabled:opacity-30 cursor-pointer hover:bg-border-dark">←</button>
+              <button type="button" title="Hoàn tới" onClick={() => restoreTimeline(timelineIndex + 1)} disabled={timelineIndex >= timeline.length || thinking || Boolean(pendingPromotion)} className="rounded-lg bg-bg-panel-light px-4 py-2 text-lg text-white disabled:opacity-30 cursor-pointer hover:bg-border-dark">→</button>
+              <button type="button" onClick={toggleBoardOrientation} disabled={Boolean(pendingPromotion)} className="rounded-lg bg-bg-panel-light px-3 py-2 text-xs font-bold text-white hover:bg-border-dark cursor-pointer flex items-center gap-1 border border-border-dark disabled:cursor-not-allowed disabled:opacity-40">
+                🔄 Xoay bàn ({boardOrientation === 'white' ? 'Trắng dưới' : 'Đen dưới'})
+              </button>
+            </div>
+            {mode === 'two-player' && (
+              <button
+                type="button"
+                onClick={() => setAutoFlip((prev) => !prev)}
+                className={`rounded-lg px-3 py-2 text-xs font-bold transition-colors cursor-pointer border ${autoFlip ? 'border-brand-primary bg-brand-primary/20 text-brand-primary' : 'border-border-dark bg-bg-panel-light text-gray-400'}`}
+              >
+                Tự xoay theo lượt: {autoFlip ? 'Bật' : 'Tắt'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <aside className="rounded-xl border border-border-dark bg-bg-panel p-4 flex flex-col justify-between">
+          <div>
+            <div className="text-xs uppercase text-gray-500 font-semibold tracking-wider">Trạng thái</div>
+            <div className="mt-1 text-lg font-bold text-white flex items-center justify-between">
+              <span>{thinking ? 'Stockfish đang suy nghĩ…' : status}</span>
+              {mode === 'two-player' && (
+                <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${chessRef.current.turn() === 'w' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-purple-500/20 text-purple-300 border border-purple-500/40'}`}>
+                  Lượt: {chessRef.current.turn() === 'w' ? 'Trắng' : 'Đen'}
+                </span>
+              )}
+            </div>
+
+            {mode === 'practice' && analysis && stockfishOn && (
+              <div className="mt-4 rounded-lg border border-blue-500/30 bg-blue-500/10 p-3">
+                <div className="text-xs text-blue-300">Nước tốt nhất</div>
+                <div className="mt-1 text-xl font-bold text-white">{analysis.bestMove}</div>
+                <div className="text-xs text-gray-400">Depth {analysis.depth}</div>
+              </div>
+            )}
+
+            <div className="mt-4 rounded-lg border border-border-dark bg-bg-dark/40 p-3">
+              <div className="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500">Biên bản nước đi</div>
+              <div className="max-h-60 overflow-y-auto text-sm">
+                {notationRows.length === 0 ? <span className="text-gray-600">Chưa có nước đi</span> : notationRows.map((row) => (
+                  <div key={row.number} className="grid grid-cols-[2rem_1fr_1fr] gap-2 border-b border-border-dark/50 py-1 text-gray-200">
+                    <span className="text-gray-500">{row.number}.</span><span>{row.white || ''}</span><span>{row.black || ''}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {chessRef.current.isGameOver() && (
+              <div className="mt-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-center">
+                <div className="text-sm font-bold text-emerald-400">🏁 Ván đấu kết thúc</div>
+                <div className="mt-1 text-xs text-gray-300">{status}</div>
+              </div>
+            )}
+          </div>
+
+          {!initialFenRef.current.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR') ? (
+            <div className="mt-6 pt-4 border-t border-border-dark/60 text-center">
+              <div className="rounded-lg border border-purple-500/30 bg-purple-500/10 p-3 text-xs text-purple-200">
+                💡 <strong>Thế cờ FEN tùy chỉnh</strong>: Bạn có thể đi các nước cờ, sử dụng nút <strong>Hoàn lui (←) / Hoàn tới (→)</strong> và <strong>Gợi ý Stockfish (Bật/Tắt)</strong>.
+              </div>
+            </div>
+          ) : (
+            <div className="mt-6 pt-4 border-t border-border-dark/60">
+              <button
+                onClick={handleAnalyzeGame}
+                disabled={analyzingGame || timeline.length === 0}
+                className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-4 flex items-center justify-center gap-2 cursor-pointer shadow-lg disabled:opacity-40 transition-all hover:scale-[1.01]"
+              >
+                {analyzingGame ? (
+                  <span className="flex items-center gap-2">
+                    <span className="animate-spin text-lg">⏳</span> Đang phân tích ván đấu...
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-2">
+                    <span className="text-lg">🔍</span> Phân tích ván đấu này
+                  </span>
+                )}
+              </button>
+              {timeline.length === 0 && (
+                <p className="mt-2 text-center text-xs text-gray-500">Thực hiện ít nhất 1 nước đi để bật phân tích.</p>
+              )}
+            </div>
+          )}
+        </aside>
+      </main>
+    </div>
+  );
+}
+
+async function analyzeOnline(fen: string): Promise<PositionAnalysis> {
+  const response = await fetch(`https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=1`);
+  if (!response.ok) throw new Error('Chessify Stockfish Cloud chưa có dữ liệu cho vị trí này');
+  const data = await response.json(); const pv = data.pvs?.[0]; const uci = String(pv?.moves || '').split(/\s+/)[0];
+  if (!uci) throw new Error('Chessify Stockfish Cloud không trả về nước đi');
+  const chess = new Chess(fen); const move = chess.move({from:uci.slice(0,2),to:uci.slice(2,4),promotion:uci[4] || 'q'});
+  return { bestMoveUci: uci, bestMove: move?.san || uci, depth: Number(data.depth || pv.depth || 0) };
+}
+
+function getGameEnding(chess: Chess): string | null {
+  if (chess.isCheckmate()) return chess.turn() === 'w' ? 'Đen thắng bằng chiếu bí' : 'Trắng thắng bằng chiếu bí';
+  if (chess.isStalemate()) return 'Hòa do hết nước đi hợp lệ';
+  if (chess.isInsufficientMaterial()) return 'Hòa do không đủ vật chất chiếu bí';
+  if (chess.isThreefoldRepetition()) return 'Hòa do lặp lại vị trí ba lần';
+  if (chess.isDrawByFiftyMoves()) return 'Hòa theo luật 50 nước';
+  if (chess.isDraw()) return 'Ván đấu hòa';
+  return null;
+}
+
+function renderBoardPiece(pieceType: 'wK' | 'bK') {
+  const Piece = defaultPieces[pieceType];
+  return Piece ? <Piece svgStyle={{ width: '100%', height: '100%' }} /> : null;
+}
+
+function compressRank(rank: string): string { let out='', empty=0; for (const ch of rank) { if (ch===' ') empty++; else { if(empty){out+=empty;empty=0;} out+=ch; } } if(empty) out+=empty; return out; }
+function expandPlacement(placement: string): string[] | null {
+  const ranks = placement.split('/');
+  if (ranks.length !== 8) return null;
+  const expanded = ranks.map((rank) => {
+    let row = '';
+    for (const char of rank) {
+      if (/^[1-8]$/.test(char)) row += ' '.repeat(Number(char));
+      else if (/^[prnbqkPRNBQK]$/.test(char)) row += char;
+      else return '';
+    }
+    return row;
+  });
+  return expanded.every((rank) => rank.length === 8) ? expanded : null;
+}
+function getPlacementPiece(placement: string, square: string): { color: 'w'|'b'; type: 'k'|'q'|'r'|'b'|'n'|'p' } | null {
+  const ranks = expandPlacement(placement); const file = 'abcdefgh'.indexOf(square[0]); const row = 8 - Number(square[1]);
+  if (!ranks || file < 0 || row < 0 || row > 7) return null;
+  const symbol = ranks[row][file];
+  if (!symbol || symbol === ' ') return null;
+  return { color: symbol === symbol.toUpperCase() ? 'w' : 'b', type: symbol.toLowerCase() as 'k'|'q'|'r'|'b'|'n'|'p' };
+}
+function placementToBoardPosition(placement: string): Record<string, { pieceType: string }> {
+  const ranks = expandPlacement(placement); const position: Record<string, { pieceType: string }> = {};
+  if (!ranks) return position;
+  for (let row=0; row<8; row++) for (let file=0; file<8; file++) {
+    const symbol = ranks[row][file]; if (symbol === ' ') continue;
+    const color = symbol === symbol.toUpperCase() ? 'w' : 'b';
+    position[`${'abcdefgh'[file]}${8-row}`] = { pieceType: `${color}${symbol.toUpperCase()}` };
+  }
+  return position;
+}
+
+function createPendingBoardPosition(fen: string, pending: PendingPromotion): Record<string, { pieceType: string }> {
+  let placement = editPlacement(fen.split(' ')[0], pending.from, ' ');
+  placement = editPlacement(placement, pending.to, pending.color === 'w' ? 'P' : 'p');
+  return placementToBoardPosition(placement);
+}
+function validateSetupPlacement(placement: string): string | null {
+  const ranks = expandPlacement(placement);
+  if (!ranks) return 'FEN nhận diện có cấu trúc bàn cờ không hợp lệ.';
+  const pieces = ranks.join('').replace(/ /g, '');
+  if ((pieces.match(/K/g) || []).length !== 1 || (pieces.match(/k/g) || []).length !== 1) return 'Mỗi bên phải có đúng một Vua.';
+  if (/[Pp]/.test(ranks[0]) || /[Pp]/.test(ranks[7])) return 'Tốt không được nằm ở hàng 1 hoặc hàng 8.';
+  if ((pieces.match(/P/g) || []).length > 8 || (pieces.match(/p/g) || []).length > 8) return 'Mỗi bên không được có quá 8 Tốt.';
+  if ((pieces.match(/[A-Z]/g) || []).length > 16 || (pieces.match(/[a-z]/g) || []).length > 16) return 'Mỗi bên không được có quá 16 quân.';
+  return null;
+}
+function editPlacement(placement: string, square: string, piece: string): string {
+  const rows=placement.split('/'); const rank=8-Number(square[1]); const file='abcdefgh'.indexOf(square[0]); if(rank<0||rank>7||file<0)return placement;
+  let chars=''; for(const ch of rows[rank]) chars+=/\d/.test(ch)?' '.repeat(Number(ch)):ch; const arr=chars.padEnd(8,' ').split(''); arr[file]=piece; rows[rank]=compressRank(arr.join('')); return rows.join('/');
+}

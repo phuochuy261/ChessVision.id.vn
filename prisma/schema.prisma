@@ -1,0 +1,141 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+  engineType = "binary"
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  avatarUrl    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  games        Game[]
+  logs         Log[]
+  passwordResetTokens PasswordResetToken[]
+
+  @@map("users")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  userId    String    @map("user_id")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model Game {
+  id         String      @id @default(uuid())
+  userId     String?     @map("user_id")
+  user       User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event      String?
+  site       String?
+  date       String?
+  white      String
+  black      String
+  whiteElo   Int?        @map("white_elo")
+  blackElo   Int?        @map("black_elo")
+  result     String
+  engineSource String?     @default("offline") @map("engine_source")
+  pgnText    String      @map("pgn_text")
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  moves      Move[]
+  statistics Statistics?
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("games")
+}
+
+model Move {
+  id         String    @id @default(uuid())
+  gameId     String    @map("game_id")
+  game       Game      @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  moveNumber Int       @map("move_number")
+  ply        Int
+  notation   String
+  fenBefore  String    @map("fen_before")
+  fenAfter   String    @map("fen_after")
+  color      String
+  createdAt  DateTime  @default(now())
+  analysis   Analysis?
+
+  @@unique([gameId, ply])
+  @@index([gameId])
+  @@map("moves")
+}
+
+model Analysis {
+  id             String   @id @default(uuid())
+  moveId         String   @unique @map("move_id")
+  move           Move     @relation(fields: [moveId], references: [id], onDelete: Cascade)
+  evalType       String   @map("eval_type")
+  evalScore      Int      @map("eval_score")
+  bestMove       String   @map("best_move")
+  bestMoveUci    String?  @map("best_move_uci")
+  depth          Int
+  moveQuality    String   @map("move_quality")
+  suggestionMove String?  @map("suggestion_move")
+  evalBeforeType  String?  @map("eval_before_type")
+  evalBeforeScore Int?     @map("eval_before_score")
+  bestLineUci     String?  @map("best_line_uci")
+  punishmentLineUci String? @map("punishment_line_uci")
+  classificationReason String? @map("classification_reason")
+  winChanceBefore Float? @map("win_chance_before")
+  winChanceAfter  Float? @map("win_chance_after")
+  createdAt      DateTime @default(now())
+
+  @@map("analysis")
+}
+
+model Statistics {
+  id                   String   @id @default(uuid())
+  gameId               String   @unique @map("game_id")
+  game                 Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  totalMoves           Int      @map("total_moves")
+  blunderCount         Int      @map("blunder_count")
+  mistakeCount         Int      @map("mistake_count")
+  inaccuracyCount      Int      @map("inaccuracy_count")
+  bestCount            Int      @map("best_count")
+  excellentCount       Int      @map("excellent_count")
+  goodCount            Int      @map("good_count")
+  bookCount            Int      @map("book_count")
+  accuracy             Float
+  whiteAccuracy        Float    @default(0) @map("white_accuracy")
+  blackAccuracy        Float    @default(0) @map("black_accuracy")
+  avgCentipawnLoss     Float    @map("avg_centipawn_loss")
+  whiteAvgCentipawnLoss Float   @default(0) @map("white_avg_centipawn_loss")
+  blackAvgCentipawnLoss Float   @default(0) @map("black_avg_centipawn_loss")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@map("statistics")
+}
+
+model Log {
+  id        String   @id @default(uuid())
+  userId    String?  @map("user_id")
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  action    String
+  details   String?
+  ipAddress String?  @map("ip_address")
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("logs")
+}

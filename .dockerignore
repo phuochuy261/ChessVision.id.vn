@@ -1,0 +1,15 @@
+.git
+.env*
+node_modules
+frontend
+dist
+outputs
+assets
+tests
+engines
+models
+*.pth
+*.db
+*.log
+__pycache__
+*.pyc

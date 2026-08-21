@@ -1,0 +1,45 @@
+{
+  "name": "chess-analysis-system",
+  "version": "1.0.0",
+  "description": "Dự án niên luận ngành Khoa học Máy tính: \"Xây dựng hệ thống phân tích ván cờ vua\".",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev:server": "ts-node-dev --respawn --transpile-only src/index.ts",
+    "dev:client": "npm run dev --prefix frontend",
+    "dev": "concurrently -k -n server,client -c blue,green \"npm run dev:server\" \"npm run dev:client\"",
+    "setup": "npm install && npm install --prefix frontend && npx prisma generate && npx prisma db push",
+    "build": "tsc",
+    "build:all": "tsc && npm run build --prefix frontend",
+    "start": "node dist/index.js",
+    "start:render": "bash scripts/start-production.sh",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@prisma/client": "^6.2.1",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^26.1.1",
+    "concurrently": "^10.0.3",
+    "docx": "^9.7.1",
+    "prisma": "^6.2.1",
+    "ts-node": "^10.9.2",
+    "ts-node-dev": "^2.0.0",
+    "typescript": "^5.3.3"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "chess.js": "^1.4.0",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "jsonwebtoken": "^9.0.3",
+    "stockfish": "^18.0.8",
+    "zod": "^4.4.3"
+  }
+}
