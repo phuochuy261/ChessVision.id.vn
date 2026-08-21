@@ -18,7 +18,7 @@ RUN /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
 
 COPY package.json package-lock.json tsconfig.json ./
 COPY prisma ./prisma
-RUN npm ci && npx prisma generate
+RUN npm ci --include=dev && ./node_modules/.bin/prisma generate
 
 COPY src ./src
 COPY scripts/predict_fen.py scripts/start-production.sh ./scripts/

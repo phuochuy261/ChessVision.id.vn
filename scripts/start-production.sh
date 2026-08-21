@@ -9,5 +9,5 @@ if [ ! -f "$MODEL_PATH" ] && [ -n "${MODEL_URL:-}" ]; then
   curl --fail --location --retry 3 "$MODEL_URL" --output "$MODEL_PATH"
 fi
 
-npx prisma db push --skip-generate
+./node_modules/.bin/prisma db push --skip-generate
 exec node dist/index.js
