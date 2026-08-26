@@ -12,6 +12,7 @@ import { AuthenticatedRequest } from "../middlewares/authMiddleware";
 import { BadRequestError, UnauthorizedError } from "../../../domain/errors/AppError";
 import { StockfishEngine, uciToSan } from "../../chess/stockfishEngine";
 import { Chess } from "chess.js";
+import { prisma } from "../../database/prisma";
 
 const gameRepository = new PrismaGameRepository();
 const analysisRepository = new PrismaAnalysisRepository();
@@ -34,6 +35,32 @@ function requireUserId(req: AuthenticatedRequest): string {
 }
 
 export class GameController {
+  async getRecognizedPositions(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = requireUserId(req);
+      const positions = await prisma.recognizedPosition.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        take: 12,
+      });
+      res.status(200).json({ status: "success", data: { positions } });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async deleteRecognizedPosition(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = requireUserId(req);
+      const id = String(req.params.id);
+      const deleted = await prisma.recognizedPosition.deleteMany({ where: { id, userId } });
+      if (!deleted.count) throw new BadRequestError("Không tìm thấy thế cờ cần xóa");
+      res.status(200).json({ status: "success" });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async getGames(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = requireUserId(req);
@@ -154,7 +181,7 @@ export class GameController {
 
   async predictFen(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      requireUserId(req);
+      const userId = requireUserId(req);
       const imageBase64 = String(req.body?.imageBase64 || "").trim();
       const orientation = String(req.body?.orientation || "auto").trim().toLowerCase();
       if (!imageBase64) {
@@ -187,7 +214,7 @@ export class GameController {
       child.stdin.write(imageBase64);
       child.stdin.end();
 
-      child.on("close", (code) => {
+      child.on("close", async (code) => {
         if (code !== 0) {
           if (stdoutData.trim()) {
             try {
@@ -207,11 +234,15 @@ export class GameController {
           if (result.status === "error") {
             return next(new BadRequestError(`Nhận diện thất bại: ${result.message}`));
           }
+          const recognizedPosition = await prisma.recognizedPosition.create({
+            data: { userId, fen: String(result.fen) },
+          });
           res.status(200).json({
             status: "success",
             message: "Nhận diện vị trí bàn cờ từ ảnh thành công",
             data: {
               fen: result.fen,
+              recognizedPosition,
               debug: {
                 orientationInput: result.orientation_input,
                 orientation: result.orientation,

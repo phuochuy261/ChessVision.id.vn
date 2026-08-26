@@ -7,16 +7,28 @@ import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { useEngine, type EngineSource } from '../context/EngineContext';
 
+interface RecognizedPositionData {
+  id: string;
+  fen: string;
+  createdAt: string;
+}
+
 export default function Dashboard() {
   const navigate = useNavigate(); const fileInputRef = useRef<HTMLInputElement>(null);
   const [games,setGames]=useState<GameData[]>([]); const [loading,setLoading]=useState(true);
   const [pgnText,setPgnText]=useState(''); const [fileName,setFileName]=useState(''); const [analyzing,setAnalyzing]=useState(false);
   const [error,setError]=useState(''); const [success,setSuccess]=useState(''); const [deletingId,setDeletingId]=useState<string|null>(null);
   const [recognizing,setRecognizing]=useState(false); const imageInputRef=useRef<HTMLInputElement>(null);
+  const [recognizedPositions,setRecognizedPositions]=useState<RecognizedPositionData[]>([]);
+  const [recognitionHistoryLoading,setRecognitionHistoryLoading]=useState(true);
   const {engineSource,setEngineSource}=useEngine(); const [engineMessage,setEngineMessage]=useState('');
   const chooseEngine=(source:EngineSource)=>{if(source===engineSource)return;setEngineSource(source);setEngineMessage(source==='offline'?'Đã chuyển sang Stockfish 18 Native':'Đã kết nối Cloud Evaluation');window.setTimeout(()=>setEngineMessage(''),2600)};
   const loadGames=useCallback(async()=>{setLoading(true);setError('');try{const res=await api.get('/api/games',{params:{limit:50}});setGames(res.data.data.games as GameData[])}catch(err){setError(getErrorMessage(err,'Không tải được lịch sử ván đấu'))}finally{setLoading(false)}},[]);
+  const loadRecognizedPositions=useCallback(async()=>{setRecognitionHistoryLoading(true);try{const res=await api.get('/api/games/recognized-positions/recent');setRecognizedPositions(res.data.data.positions as RecognizedPositionData[])}catch(err){setError(getErrorMessage(err,'Không tải được những thế cờ gần đây'))}finally{setRecognitionHistoryLoading(false)}},[]);
   useEffect(()=>{void loadGames()},[loadGames]);
+  useEffect(()=>{void loadRecognizedPositions()},[loadRecognizedPositions]);
+  const openRecognizedPosition=(fen:string)=>{sessionStorage.setItem('recognitionFen',fen);navigate('/recognition')};
+  const deleteRecognizedPosition=async(event:React.MouseEvent,id:string)=>{event.stopPropagation();try{await api.delete(`/api/games/recognized-positions/${id}`);setRecognizedPositions(items=>items.filter(item=>item.id!==id))}catch(err){setError(getErrorMessage(err,'Không xóa được thế cờ'))}};
   const onPickFile=async(file:File|null)=>{if(!file)return;setFileName(file.name);setSuccess('');setError('');try{setPgnText(await file.text())}catch{setError('Không đọc được tệp PGN')}};
   const handleAnalyze=async()=>{if(!pgnText.trim()){setError('Vui lòng tải tệp PGN hoặc dán nội dung PGN');return}setAnalyzing(true);setError('');setSuccess('');try{const res=await api.post('/api/games/analyze',{pgn:pgnText,engineSource});const game=res.data.data.game as GameData;setSuccess('Phân tích hoàn tất!');setPgnText('');setFileName('');await loadGames();navigate(`/analysis/${game.id}`)}catch(err){setError(getErrorMessage(err,'Phân tích thất bại'))}finally{setAnalyzing(false)}};
   const handleDelete=async(e:React.MouseEvent,id:string)=>{e.stopPropagation();if(!confirm('Xóa ván đấu này?'))return;setDeletingId(id);try{await api.delete(`/api/games/${id}`);setGames(prev=>prev.filter(g=>g.id!==id))}catch(err){setError(getErrorMessage(err,'Xóa ván đấu thất bại'))}finally{setDeletingId(null)}};
@@ -95,6 +107,10 @@ export default function Dashboard() {
     </section>
 
     {(error||success)&&<div className={`rounded-xl border px-4 py-3 text-sm ${error?'border-[#D9534F]/30 bg-[#D9534F]/10 text-[#ef8d89]':'border-[#7FA650]/30 bg-[#7FA650]/10 text-[#a8ca82]'}`}>{error||success}</div>}
+
+    <section aria-labelledby="recent-positions"><div className="mb-4 flex items-end justify-between"><div><h2 id="recent-positions" className="text-base font-bold text-white">Những thế cờ gần đây</h2><p className="mt-0.5 text-xs text-[#777]">Các vị trí FEN vừa được AI nhận diện</p></div><Button variant="ghost" onClick={()=>void loadRecognizedPositions()} icon={<RefreshCw size={15}/>} className="min-h-9 px-3" loading={recognitionHistoryLoading}>Làm mới</Button></div>
+      <Card className="overflow-hidden">{recognitionHistoryLoading?<div className="p-8 text-center text-sm text-[#777]">Đang tải dữ liệu…</div>:recognizedPositions.length===0?<div className="p-8 text-center"><ScanLine className="mx-auto text-[#555]"/><div className="mt-3 text-sm font-semibold text-white">Chưa có thế cờ đã nhận diện</div><p className="mt-1 text-xs text-[#777]">Upload một ảnh bàn cờ để tạo lịch sử.</p></div>:<div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">{recognizedPositions.map((position,index)=><div key={position.id} role="button" tabIndex={0} onClick={()=>openRecognizedPosition(position.fen)} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openRecognizedPosition(position.fen)}}} className="group min-w-0 cursor-pointer rounded-xl border border-white/[0.08] bg-white/[0.025] p-4 text-left transition hover:border-[#7FA650]/45 hover:bg-[#7FA650]/[0.06]"><div className="flex items-start justify-between gap-3"><div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#7FA650]/15 text-[#a8ca82]"><ScanLine size={17}/></div><button type="button" aria-label="Xóa thế cờ" onClick={event=>void deleteRecognizedPosition(event,position.id)} className="rounded-lg p-1.5 text-[#666] transition hover:bg-[#D9534F]/10 hover:text-[#e47d79]"><Trash2 size={15}/></button></div><div className="mt-3 text-sm font-bold text-white">Thế cờ #{recognizedPositions.length-index}</div><div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#777]"><Clock3 size={12}/>{new Date(position.createdAt).toLocaleString('vi-VN')}</div><code className="mt-3 block overflow-hidden text-ellipsis whitespace-nowrap rounded-lg bg-black/20 px-3 py-2 text-[10px] text-[#aeb9a4]" title={position.fen}>{position.fen}</code><div className="mt-3 flex items-center justify-end gap-1 text-[11px] font-semibold text-[#8fad70]">Mở thế cờ <ChevronRight size={14} className="transition group-hover:translate-x-0.5"/></div></div>)}</div>}</Card>
+    </section>
 
     <section id="history" aria-labelledby="recent-analysis"><div className="mb-4 flex items-end justify-between"><div><h2 id="recent-analysis" className="text-base font-bold text-white">Phân tích gần đây</h2><p className="mt-0.5 text-xs text-[#777]">Các ván cờ được xử lý mới nhất</p></div><Button variant="ghost" onClick={()=>void loadGames()} icon={<RefreshCw size={15}/>} className="min-h-9 px-3" loading={loading}>Làm mới</Button></div>
       <Card className="overflow-hidden">{loading?<div className="p-8 text-center text-sm text-[#777]">Đang tải dữ liệu…</div>:games.length===0?<div className="p-10 text-center"><BarChart3 className="mx-auto text-[#555]"/><div className="mt-3 text-sm font-semibold text-white">Chưa có phân tích</div><p className="mt-1 text-xs text-[#777]">Nhập một tệp PGN để bắt đầu.</p></div>:<div className="divide-y divide-white/[0.07]">{games.slice(0,6).map(game=>{
