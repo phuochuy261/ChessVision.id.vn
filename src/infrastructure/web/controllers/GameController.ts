@@ -170,6 +170,7 @@ export class GameController {
       const pythonPath = process.env.PYTHON_PATH || "python3";
       const child = spawn(pythonPath, [scriptPath, "--orientation", orientation], {
         cwd: process.cwd(),
+        env: { ...process.env, OMP_NUM_THREADS: "1", MKL_NUM_THREADS: "1", OPENBLAS_NUM_THREADS: "1" },
       });
 
       let stdoutData = "";
@@ -188,6 +189,9 @@ export class GameController {
 
       child.on("close", (code) => {
         if (code !== 0) {
+          if (!stderrData.trim()) {
+            stderrData = "Tiến trình nhận diện bị dừng do máy chủ thiếu bộ nhớ hoặc tài nguyên. Ảnh đã được tối ưu; vui lòng thử lại sau khi Render khởi động xong.";
+          }
           return next(new BadRequestError(`Không thể nhận diện hình ảnh: ${stderrData || "Lỗi mô hình PyTorch"}`));
         }
         try {

@@ -11,6 +11,13 @@ from PIL import Image
 import torchvision.transforms as transforms
 from torchvision.models import resnet18
 
+cv2.setNumThreads(1)
+torch.set_num_threads(1)
+try:
+    torch.set_num_interop_threads(1)
+except RuntimeError:
+    pass
+
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
@@ -91,7 +98,7 @@ def load_model(base_dir="."):
     if model_path in _MODEL_CACHE:
         return _MODEL_CACHE[model_path]
 
-    checkpoint = torch.load(model_path, map_location="cpu", weights_only=True)
+    checkpoint = torch.load(model_path, map_location="cpu", weights_only=True, mmap=True)
     if not isinstance(checkpoint, dict):
         raise ValueError("Checkpoint best_model.pth is not a dictionary")
     if checkpoint.get("architecture") != "resnet18":
@@ -229,6 +236,11 @@ def predict_board(image_bytes, base_dir=".", orientation="white", input_mode="au
     image = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
     if image is None or image.size == 0:
         raise ValueError("Image is empty or unreadable")
+    height, width = image.shape[:2]
+    max_side = 1600
+    if max(height, width) > max_side:
+        scale = max_side / max(height, width)
+        image = cv2.resize(image, (max(1, round(width * scale)), max(1, round(height * scale))), interpolation=cv2.INTER_AREA)
     if input_mode not in {"cropped", "screenshot"}:
         if input_mode != "auto":
             raise ValueError("input_mode must be auto, cropped or screenshot")

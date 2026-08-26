@@ -44,7 +44,7 @@ def load_classifier(checkpoint_path: str | Path, device: str | torch.device | No
     actual_device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     key = (path, str(actual_device))
     if key in _CACHE: return _CACHE[key]
-    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     if not isinstance(checkpoint, dict): raise ValueError("Checkpoint must be a dictionary")
     if checkpoint.get("architecture", "resnet18").lower() != "resnet18": raise ValueError("Checkpoint architecture is not resnet18")
     names = _class_names(checkpoint)
