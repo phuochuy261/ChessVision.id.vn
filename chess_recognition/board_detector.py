@@ -161,6 +161,23 @@ def _line_candidate(image: np.ndarray, edges: np.ndarray) -> tuple[list[Detectio
         return [float(np.mean(group)) for group in groups]
     hs, vs = cluster(horizontal), cluster(vertical)
     candidates: list[DetectionCandidate] = []
+    # Mobile chess apps commonly render the board flush against both screen
+    # edges, so the left/right outer borders do not produce Hough lines. Use
+    # the screen edges with pairs of horizontal grid lines that form a square.
+    image_height, image_width = image.shape[:2]
+    if image_height > image_width and len(hs) >= 2:
+        for top_index in range(len(hs) - 1):
+            for bottom_index in range(top_index + 1, len(hs)):
+                top, bottom = hs[top_index], hs[bottom_index]
+                board_height = bottom - top
+                if not 0.94 <= board_height / max(image_width - 1, 1) <= 1.06:
+                    continue
+                points = np.float32([[0, top], [image_width - 1, top],
+                                     [image_width - 1, bottom], [0, bottom]])
+                try:
+                    candidates.append(_score_candidate(image, points, "mobile_full_width"))
+                except (ValueError, cv2.error):
+                    pass
     # A digital board has nine near-equally spaced horizontal and vertical boundaries.
     for axis_x, axis_y in ((vs, hs),):
         if len(axis_x) < 2 or len(axis_y) < 2: continue

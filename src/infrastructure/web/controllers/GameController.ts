@@ -189,6 +189,14 @@ export class GameController {
 
       child.on("close", (code) => {
         if (code !== 0) {
+          if (stdoutData.trim()) {
+            try {
+              const pythonResult = JSON.parse(stdoutData.trim());
+              if (pythonResult?.message) stderrData = String(pythonResult.message);
+            } catch {
+              // Keep stderr or the resource fallback below.
+            }
+          }
           if (!stderrData.trim()) {
             stderrData = "Tiến trình nhận diện bị dừng do máy chủ thiếu bộ nhớ hoặc tài nguyên. Ảnh đã được tối ưu; vui lòng thử lại sau khi Render khởi động xong.";
           }
