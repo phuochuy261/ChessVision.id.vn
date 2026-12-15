@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Chess, type Square } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
-import { BarChart3, Flag, Handshake, Loader2, RefreshCw, RotateCcw, X } from 'lucide-react';
+import { BarChart3, Flag, Handshake, Loader2, RefreshCw, RotateCcw, Trophy, X } from 'lucide-react';
 import ResizableBoard from '../components/chess/ResizableBoard';
 import PromotionPicker from '../components/chess/PromotionPicker';
 import { Button } from '../components/ui/Button';
@@ -249,7 +249,9 @@ export default function OnlineGame() {
     }
   };
 
-  const playAgain = () => navigate('/online', { state: { seek: state?.timeControl } });
+  const tournament = state?.tournament ?? null;
+  const playAgain = () => tournament ? navigate(`/tournaments/${tournament.id}`) : navigate('/online', { state: { seek: state?.timeControl } });
+  const canAbort = !tournament;
 
   if (error && !state) {
     return (
@@ -327,13 +329,14 @@ export default function OnlineGame() {
               <div>
                 <div className="text-lg font-bold text-white">{formatTimeControl(state.timeControl)} <span className="text-sm font-medium text-[#999]">· {speedOf(state.timeControl)}</span></div>
                 <div className="text-xs text-[#888]">{myColor ? `Bạn cầm quân ${myColor === 'w' ? 'Trắng' : 'Đen'}` : 'Đang xem ván đấu'}</div>
+                {tournament && <Link to={`/tournaments/${tournament.id}`} className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-xs font-semibold text-amber-200 hover:underline"><Trophy size={12} className="shrink-0" />{tournament.name}{tournament.round ? ` · Vòng ${tournament.round}` : ''}</Link>}
               </div>
               <button type="button" onClick={() => setFlipped((v) => !v)} title="Xoay bàn cờ" aria-label="Xoay bàn cờ" className="rounded-lg p-2 text-[#999] transition hover:bg-white/[0.06] hover:text-white"><RefreshCw size={17} /></button>
             </div>
             {!connected && <div className="mt-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">Mất kết nối, đang kết nối lại… Đồng hồ vẫn chạy.</div>}
             {state.status === 'playing' && state.clock.firstMoveDeadlineMs != null && (
               <div className="mt-3 rounded-lg border border-sky-400/30 bg-sky-400/10 px-3 py-2 text-xs text-sky-200">
-                {state.turn === myColor ? 'Bạn' : 'Đối thủ'} cần đi nước đầu trong {Math.max(0, Math.ceil((state.clock.firstMoveDeadlineMs - (now - receivedAt)) / 1000))} giây, nếu không ván sẽ bị hủy.
+                {state.turn === myColor ? 'Bạn' : 'Đối thủ'} cần đi nước đầu trong {Math.max(0, Math.ceil((state.clock.firstMoveDeadlineMs - (now - receivedAt)) / 1000))} giây, nếu không {tournament ? 'sẽ bị xử thua' : 'ván sẽ bị hủy'}.
               </div>
             )}
             {state.status === 'playing' && myColor && (
@@ -375,12 +378,12 @@ export default function OnlineGame() {
               </Button>
               {confirmResign ? (
                 <div className="flex gap-1">
-                  <Button variant="danger" className="flex-1 px-2" onClick={() => void resign()}>{plies < 2 ? 'Hủy?' : 'Chắc chắn?'}</Button>
+                  <Button variant="danger" className="flex-1 px-2" onClick={() => void resign()}>{plies < 2 && canAbort ? 'Hủy?' : 'Chắc chắn?'}</Button>
                   <Button variant="ghost" className="px-2" aria-label="Không" onClick={() => setConfirmResign(false)}><X size={16} /></Button>
                 </div>
               ) : (
-                <Button variant="danger" icon={plies < 2 ? <X size={16} /> : <Flag size={16} />} onClick={() => setConfirmResign(true)}>
-                  {plies < 2 ? 'Hủy ván' : 'Xin thua'}
+                <Button variant="danger" icon={plies < 2 && canAbort ? <X size={16} /> : <Flag size={16} />} onClick={() => setConfirmResign(true)}>
+                  {plies < 2 && canAbort ? 'Hủy ván' : 'Xin thua'}
                 </Button>
               )}
             </div>
@@ -389,7 +392,7 @@ export default function OnlineGame() {
           {ended && (
             <div className="grid grid-cols-2 gap-2">
               {plies >= 2 && <Button variant="primary" icon={<BarChart3 size={16} />} loading={analyzing} onClick={() => void analyzeGame()}>Phân tích</Button>}
-              <Button variant="secondary" icon={<RotateCcw size={16} />} onClick={playAgain}>Ván mới</Button>
+              <Button variant="secondary" icon={tournament ? <Trophy size={16} /> : <RotateCcw size={16} />} onClick={playAgain}>{tournament ? 'Về giải đấu' : 'Ván mới'}</Button>
             </div>
           )}
           {error && <div role="alert" className="rounded-lg border border-[#D9534F]/30 bg-[#D9534F]/10 px-3 py-2 text-xs text-[#ef8d89]">{error}</div>}
@@ -404,7 +407,8 @@ export default function OnlineGame() {
             {state.result !== '*' && <div className="mt-3 font-mono text-lg text-white">{state.result}</div>}
             <div className="mt-5 grid gap-2">
               {plies >= 2 && <Button variant="primary" icon={<BarChart3 size={16} />} loading={analyzing} onClick={() => void analyzeGame()}>Phân tích ván này</Button>}
-              <Button variant="secondary" icon={<RotateCcw size={16} />} onClick={playAgain}>Tìm ván mới</Button>
+              <Button variant="secondary" icon={tournament ? <Trophy size={16} /> : <RotateCcw size={16} />} onClick={playAgain}>{tournament ? 'Về bảng xếp hạng giải' : 'Tìm ván mới'}</Button>
+              {tournament && myColor && <div className="text-xs text-[#999]">Ván tiếp theo của giải sẽ tự mở khi được ghép cặp.</div>}
               <Button variant="ghost" onClick={() => setResultDismissed(true)}>Xem lại bàn cờ</Button>
             </div>
           </div>

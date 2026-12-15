@@ -31,6 +31,7 @@ export interface OnlineState {
   result: '1-0' | '0-1' | '1/2-1/2' | '*';
   termination: string | null;
   drawOffer: Color | null;
+  tournament: { id: string; name: string; round: number } | null;
 }
 
 export interface Me {

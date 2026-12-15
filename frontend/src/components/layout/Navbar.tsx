@@ -24,10 +24,10 @@ export default function Navbar({ onMenuClick }: { onMenuClick: () => void }) {
             <button type="button" onClick={() => { logout(); navigate('/login'); }} className="inline-flex items-center gap-1.5 rounded-lg bg-[#7FA650] px-3 py-2 text-xs font-bold text-[#151515] transition hover:bg-[#91b963]"><LogIn size={15}/>Đăng nhập</button>
           </div>
         ) : (
-          <div className="ml-1 flex items-center gap-2 border-l border-white/[0.08] pl-3">
+          <Link to="/profile/me" title="Hồ sơ của bạn" className="ml-1 flex items-center gap-2 border-l border-white/[0.08] pl-3">
             <div className="grid h-8 w-8 place-items-center rounded-full bg-[#303030] text-xs font-bold text-white ring-1 ring-white/10">{initials}</div>
-            <div className="hidden max-w-32 sm:block"><div className="truncate text-xs font-semibold text-white">{user?.name || 'User'}</div><div className="truncate text-[10px] text-[#777]">Tài khoản cá nhân</div></div>
-          </div>
+            <div className="hidden max-w-32 sm:block"><div className="truncate text-xs font-semibold text-white">{user?.name || 'User'}</div><div className="truncate text-[10px] text-[#777]">Xem hồ sơ</div></div>
+          </Link>
         )}
       </div>
     </header>

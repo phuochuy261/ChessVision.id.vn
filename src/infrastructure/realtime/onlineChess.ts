@@ -4,6 +4,7 @@ import { Server, Socket } from "socket.io";
 import { Chess, Square } from "chess.js";
 import { verifyToken } from "../auth/jwt";
 import { prisma } from "../database/prisma";
+import { attachTournamentSocket, initTournaments, onTournamentGameEnd, tournamentBlocking, type TournamentRef } from "./tournaments";
 
 /**
  * Real-time games between two people (Socket.IO).
@@ -49,6 +50,7 @@ interface LiveGame {
   timer: NodeJS.Timeout | null;
   createdAt: number;
   endedAt: number | null;
+  tournament: TournamentRef | null;
 }
 
 interface Seek {
@@ -146,6 +148,7 @@ function snapshot(game: LiveGame) {
     result: game.result,
     termination: game.termination,
     drawOffer: game.drawOffer,
+    tournament: game.tournament,
   };
 }
 
@@ -208,6 +211,12 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
 
   async function endGame(game: LiveGame, result: LiveGame["result"], termination: string) {
     if (game.status === "ended") return;
+    // Tournament games are never aborted: the side that did not make its first move loses.
+    if (game.tournament && result === "*") {
+      const whiteMoved = plyOf(game) >= 1;
+      result = whiteMoved ? "1-0" : "0-1";
+      termination = `${whiteMoved ? "Đen" : "Trắng"} không đi nước đầu tiên (xử thua)`;
+    }
     const now = Date.now();
     for (const color of ["w", "b"] as Color[]) game.clocks[color] = remaining(game, color, now);
     game.status = "ended";
@@ -225,13 +234,14 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     broadcastState(game);
     emitLobbyStats();
     setTimeout(() => games.delete(game.id), ENDED_GAME_TTL_MS).unref();
+    if (game.tournament) onTournamentGameEnd(game.tournament.id, game.id, result, termination);
 
     const aborted = result === "*";
     if (!aborted && (game.white.userId || game.black.userId)) {
       try {
         const date = new Date(game.createdAt).toISOString().slice(0, 10).replace(/-/g, ".");
         const headers: Record<string, string> = {
-          Event: "ChessVision Online",
+          Event: game.tournament ? `${game.tournament.name}${game.tournament.round ? ` · Vòng ${game.tournament.round}` : ""}` : "ChessVision Online",
           Site: "https://chessvision.id.vn",
           Date: date,
           White: game.white.name,
@@ -269,11 +279,16 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
 
   function startGame(a: { identity: Identity; socketId: string }, b: { identity: Identity; socketId: string }, timeControl: TimeControl) {
     const [whiteSide, blackSide] = Math.random() < 0.5 ? [a, b] : [b, a];
+    return createGame(whiteSide.identity, blackSide.identity, timeControl, null);
+  }
+
+  function createGame(white: Identity, black: Identity, timeControl: TimeControl, tournament: TournamentRef | null): string {
+    const whiteSide = { identity: white }, blackSide = { identity: black };
     const id = crypto.randomUUID();
     const game: LiveGame = {
       id,
-      white: seatFor(whiteSide.identity, whiteSide.socketId),
-      black: seatFor(blackSide.identity, blackSide.socketId),
+      white: { ...white, sockets: new Set(), disconnectTimer: null },
+      black: { ...black, sockets: new Set(), disconnectTimer: null },
       chess: new Chess(),
       timeControl,
       clocks: { w: timeControl.initial * 1000, b: timeControl.initial * 1000 },
@@ -286,6 +301,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       timer: null,
       createdAt: Date.now(),
       endedAt: null,
+      tournament,
     };
     games.set(id, game);
     for (const side of [whiteSide, blackSide]) {
@@ -299,17 +315,50 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       if (playerId === game.white.id || playerId === game.black.id) {
         seatOf(game, colorOf(game, playerId)!).sockets.add(socket.id);
         socket.join(`game:${id}`);
-        socket.emit("game:start", { gameId: id, color: colorOf(game, playerId) });
+        socket.emit("game:start", { gameId: id, color: colorOf(game, playerId), tournament });
       }
+    }
+    // A tournament player who is offline gets the usual reconnect grace before losing.
+    for (const seat of [game.white, game.black]) {
+      if (tournament && seat.sockets.size === 0) markDisconnected(game, seat === game.white ? "w" : "b");
     }
     scheduleTimer(game);
     broadcastState(game);
     emitLobbyStats();
+    return id;
   }
+
+  function markDisconnected(game: LiveGame, color: Color) {
+    const seat = seatOf(game, color);
+    if (seat.sockets.size > 0 || seat.disconnectTimer) return;
+    seat.disconnectTimer = setTimeout(() => {
+      seat.disconnectTimer = null;
+      if (game.status !== "playing" || seat.sockets.size > 0) return;
+      if (plyOf(game) < 2) void endGame(game, "*", "Ván bị hủy: người chơi rời đi");
+      else void endGame(game, color === "w" ? "0-1" : "1-0", `${color === "w" ? "Trắng" : "Đen"} rời ván`);
+    }, RECONNECT_GRACE_MS);
+  }
+
+  const onlineIds = () => {
+    const ids = new Set<string>();
+    for (const [, s] of io.sockets.sockets) { const id = (s.data.identity as Identity | undefined)?.id; if (id) ids.add(id); }
+    return ids;
+  };
+  let onlineCache = { at: 0, ids: new Set<string>() };
+  initTournaments(io, {
+    createGame,
+    hasLiveGame: (gameId) => games.get(gameId)?.status === "playing",
+    isBusy: (identityId) => { const id = activeGameByPlayer.get(identityId); return Boolean(id && games.get(id)?.status === "playing"); },
+    isOnline: (identityId) => {
+      if (Date.now() - onlineCache.at > 500) onlineCache = { at: Date.now(), ids: onlineIds() };
+      return onlineCache.ids.has(identityId);
+    },
+  });
 
   io.on("connection", async (socket) => {
     const identity = await identify(socket);
     socket.data.identity = identity;
+    attachTournamentSocket(socket, identity);
     socket.emit("me", { id: identity.id, name: identity.name, isGuest: !identity.userId, activeGameId: activeGameByPlayer.get(identity.id) || null });
     emitLobbyStats();
 
@@ -334,6 +383,8 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       const timeControl = parseTimeControl(raw);
       if (!timeControl) return reply(ack, { ok: false, error: "Thời gian không hợp lệ" });
       if (activeGame()?.status === "playing") return reply(ack, { ok: false, error: "Bạn đang có một ván chưa kết thúc", activeGameId: activeGame()!.id });
+      const inTournament = tournamentBlocking(identity.id);
+      if (inTournament) return reply(ack, { ok: false, error: `Bạn đang thi đấu giải "${inTournament}"` });
       const key = tcKey(timeControl);
       seeks.delete(identity.id);
       const opponent = [...seeks.values()].find((seek) => seek.key === key && seek.identity.id !== identity.id);
@@ -449,7 +500,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       const { game, color } = found;
       if (game.status !== "playing") return reply(ack, { ok: false, error: "Ván cờ đã kết thúc" });
       reply(ack, { ok: true });
-      if (plyOf(game) < 2) return void endGame(game, "*", `${color === "w" ? "Trắng" : "Đen"} hủy ván`);
+      if (plyOf(game) < 2 && !game.tournament) return void endGame(game, "*", `${color === "w" ? "Trắng" : "Đen"} hủy ván`);
       void endGame(game, color === "w" ? "0-1" : "1-0", `${color === "w" ? "Trắng" : "Đen"} xin thua`);
     });
 
@@ -485,14 +536,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
         if (color) {
           const seat = seatOf(game, color);
           seat.sockets.delete(socket.id);
-          if (seat.sockets.size === 0 && !seat.disconnectTimer) {
-            seat.disconnectTimer = setTimeout(() => {
-              seat.disconnectTimer = null;
-              if (game.status !== "playing" || seat.sockets.size > 0) return;
-              if (plyOf(game) < 2) void endGame(game, "*", "Ván bị hủy: người chơi rời đi");
-              else void endGame(game, color === "w" ? "0-1" : "1-0", `${color === "w" ? "Trắng" : "Đen"} rời ván`);
-            }, RECONNECT_GRACE_MS);
-          }
+          markDisconnected(game, color);
           broadcastState(game);
         }
       }

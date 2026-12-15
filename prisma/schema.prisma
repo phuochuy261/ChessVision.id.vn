@@ -170,3 +170,39 @@ model OnlineGame {
   @@index([blackUserId, createdAt])
   @@map("online_games")
 }
+
+/// Tournaments (Swiss / round robin / arena). Players, pairings and results live in `state` (JSON).
+model Tournament {
+  id           String   @id @default(uuid())
+  name         String
+  creatorId    String   @map("creator_id")
+  creatorName  String   @map("creator_name")
+  format       String
+  passwordHash String?  @map("password_hash")
+  status       String
+  settings     Json
+  state        Json
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([status, createdAt])
+  @@map("tournaments")
+}
+
+/// Podium places (1st–3rd) earned by registered players, shown on their profile.
+model TournamentAward {
+  id             String   @id @default(uuid())
+  userId         String   @map("user_id")
+  tournamentId   String   @map("tournament_id")
+  tournamentName String   @map("tournament_name")
+  creatorName    String   @map("creator_name")
+  format         String
+  place          Int
+  score          Float
+  playerCount    Int      @map("player_count")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@unique([tournamentId, userId])
+  @@index([userId, createdAt])
+  @@map("tournament_awards")
+}
