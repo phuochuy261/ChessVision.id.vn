@@ -222,7 +222,7 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
     const chess = new Chess(fen);
     if (chess.inCheck()) {
       const king = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn());
-      if (king) styles[king.square] = { ...styles[king.square], background: 'radial-gradient(circle, rgba(235,64,52,.9) 0%, rgba(235,64,52,.45) 45%, transparent 75%)' };
+      if (king) styles[king.square] = { ...styles[king.square], backgroundImage: 'radial-gradient(circle, rgba(235,64,52,.9) 0%, rgba(235,64,52,.45) 45%, transparent 75%)' };
     }
     return addMoveHints(styles, chess, selectedSquare);
   }, [fen, lastPlayed, selectedSquare]);
@@ -615,102 +615,10 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
 
   if (setupMode) return (
     <div className="ui-fade-in">
-      <div className="mx-auto max-w-[900px]">
-        <div className="mb-3 flex items-center justify-between">
-          <div>
-            <button type="button" onClick={() => navigate('/dashboard')} className="mb-1 inline-flex items-center gap-1 text-sm font-semibold text-gray-400 transition hover:text-white cursor-pointer">← Về Dashboard</button>
-            <h1 className="text-xl font-bold text-white">Xếp bàn cờ</h1>
-          </div>
-          <div className="flex flex-wrap justify-end gap-2">
-            <button type="button" onClick={() => setSetupBoardOrientation((prev) => (prev === 'white' ? 'black' : 'white'))} title="Chỉ đổi góc nhìn, không thay đổi ô của quân" className="rounded-lg border border-border-dark bg-bg-panel-light px-3 py-2 text-xs font-bold text-white hover:bg-border-dark">
-              Xoay góc nhìn · {setupBoardOrientation === 'white' ? 'Trắng dưới' : 'Đen dưới'}
-            </button>
-            <button type="button" onClick={rotateSetupPosition180} title="Chuyển mỗi quân sang ô đối diện qua tâm bàn cờ, không đổi màu" className="rounded-lg border border-[#7FA650]/40 bg-[#7FA650]/10 px-3 py-2 text-xs font-bold text-[#b9d59a] hover:bg-[#7FA650]/20">
-              Đảo vị trí 180°
-            </button>
-          </div>
-        </div>
-
-        {/* FEN Input & AI Image Upload Bar inside Setup Mode */}
-        <div className="mb-4 rounded-2xl border border-white/[0.08] bg-[#202020] p-4 shadow-lg">
-          <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
-            <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-              <span className="text-xs font-bold uppercase tracking-wider text-gray-400 whitespace-nowrap">Chuỗi FEN:</span>
-              <input
-                type="text"
-                value={inputFen}
-                onChange={(e) => setInputFen(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') applyFenString(inputFen); }}
-                placeholder="Dán chuỗi FEN (vd: r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3)..."
-                className="h-10 min-w-0 flex-1 rounded-xl border border-white/10 bg-[#181818] px-3 text-xs font-mono text-white placeholder-gray-600 outline-none transition focus:border-brand-primary/70 focus:ring-2 focus:ring-brand-primary/10"
-              />
-              <button
-                type="button"
-                onClick={() => applyFenString(inputFen)}
-                className="h-10 rounded-xl bg-brand-primary px-4 text-xs font-bold text-bg-dark transition hover:brightness-110 cursor-pointer whitespace-nowrap"
-              >
-                Áp dụng FEN
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-              <select
-                value={imageOrientation}
-                onChange={(e) => setImageOrientation(e.target.value as 'auto' | 'white' | 'black')}
-                disabled={predictingFen}
-                aria-label="Góc nhìn của ảnh bàn cờ"
-                className="h-10 min-w-0 rounded-xl border border-white/10 bg-[#181818] px-3 text-xs font-semibold text-gray-200 outline-none focus:border-brand-primary/70"
-              >
-                <option value="auto">Ảnh: Tự nhận diện hướng</option>
-                <option value="white">Ảnh: Trắng ở dưới</option>
-                <option value="black">Ảnh: Đen ở dưới</option>
-              </select>
-              <button
-                type="button"
-                onClick={() => void pasteImageFromClipboard()}
-                disabled={predictingFen}
-                title="Dán ảnh từ clipboard (Ctrl+V)"
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-xs font-bold text-gray-200 transition hover:border-white/20 hover:bg-white/[0.08] disabled:opacity-50 cursor-pointer whitespace-nowrap"
-              >
-                <Clipboard size={14}/> Dán ảnh
-              </button>
-              <label className="relative inline-flex h-10 items-center gap-1.5 rounded-xl border border-brand-primary/40 bg-brand-primary/10 px-3 text-xs font-bold text-[#b9d59a] transition hover:bg-brand-primary/20 cursor-pointer whitespace-nowrap">
-                {predictingFen ? (
-                  <>
-                    <span className="animate-spin text-sm">⏳</span>
-                    <span>AI đang phân tích ảnh...</span>
-                  </>
-                ) : (
-                  <>
-                    <Camera size={14}/>
-                    <span>Upload ảnh bàn cờ</span>
-                  </>
-                )}
-                <input
-                  type="file"
-                  accept="image/*"
-                  disabled={predictingFen}
-                  onChange={handleImageUpload}
-                  className="hidden"
-                />
-              </label>
-            </div>
-          </div>
-
-          {fenMessage && (
-            <div className={`mt-2 rounded-md px-3 py-1.5 text-xs font-semibold flex items-center justify-between transition-all ${
-              fenMessage.type === 'success' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-red-500/20 text-red-300 border border-red-500/30'
-            }`}>
-              <span>{fenMessage.text}</span>
-              <button onClick={() => setFenMessage(null)} className="ml-2 text-gray-400 hover:text-white cursor-pointer">✕</button>
-            </div>
-          )}
-        </div>
-
-        <div className="mx-auto mt-4 grid w-full max-w-[760px] items-start gap-4 md:grid-cols-[525px_1fr]">
-          <div className="flex w-full max-w-[525px] flex-col">
-            <div className="relative aspect-square w-full overflow-hidden rounded-xl shadow-2xl" onDragOver={e=>e.preventDefault()} onDropCapture={onSetupBoardDrop} onDrop={onSetupBoardDrop}>
-              <Chessboard options={{id:'setup-board',position:placementToBoardPosition(setupFen.split(' ')[0]),boardOrientation:setupBoardOrientation,animationDurationInMs:160,showAnimations:true,dragActivationDistance:2,draggingPieceStyle:{filter:'drop-shadow(0 8px 10px rgba(0,0,0,.35))',transform:'scale(1.06)'},dropSquareStyle:{boxShadow:'inset 0 0 0 4px rgba(127,166,80,.72)'},allowDragging:true,allowDragOffBoard:true,onPieceDrag:({square}:{square:string|null})=>setDraggedSetupSquare(square),onPieceDrop:onSetupDrop,onSquareClick:({square}: {square:string})=>selectedSetupPiece ? placeSetupPiece(square) : removeSetupAt(square),darkSquareStyle:{backgroundColor:'#769656'},lightSquareStyle:{backgroundColor:'#eeeed2'}}}/>
+      <main className="mx-auto flex max-w-[1400px] flex-wrap items-start justify-center gap-4">
+        <ResizableBoard storageId="setup" className="shrink-0">
+          <div className="relative h-full w-full" onDragOver={e=>e.preventDefault()} onDropCapture={onSetupBoardDrop} onDrop={onSetupBoardDrop}>
+              <Chessboard options={{id:'setup-board',position:placementToBoardPosition(setupFen.split(' ')[0]),boardOrientation:setupBoardOrientation,animationDurationInMs:160,showAnimations:true,dragActivationDistance:2,draggingPieceStyle:{filter:'drop-shadow(0 8px 10px rgba(0,0,0,.35))',transform:'scale(1.06)'},dropSquareStyle:{boxShadow:'inset 0 0 0 4px rgba(127,166,80,.72)'},allowDragging:true,allowDragOffBoard:true,onPieceDrag:({square}:{square:string|null})=>setDraggedSetupSquare(square),onPieceDrop:onSetupDrop,onSquareClick:({square}: {square:string})=>selectedSetupPiece ? placeSetupPiece(square) : removeSetupAt(square),darkSquareStyle:{backgroundColor:'#769656'},lightSquareStyle:{backgroundColor:'#eeeed2'},boardStyle:{width:'100%',height:'auto',aspectRatio:'1 / 1',gap:0}}}/>
               {showTurnPicker && (
               <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-[2px]">
                 <div role="dialog" aria-modal="true" aria-labelledby="turn-picker-title" className="ui-surface-enter w-full max-w-[430px] rounded-2xl border border-white/15 bg-bg-panel/95 p-5 shadow-2xl">
@@ -726,37 +634,72 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
                 </div>
               </div>
               )}
+          </div>
+        </ResizableBoard>
+
+        <aside className="flex w-full min-w-[280px] max-w-[400px] flex-1 flex-col gap-3 rounded-xl border border-border-dark bg-bg-panel p-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <button type="button" onClick={() => navigate('/dashboard')} className="text-xs font-semibold text-gray-400 transition hover:text-white cursor-pointer">← Dashboard</button>
+              <h1 className="text-lg font-bold text-white">{initialRecognitionMode ? 'AI nhận diện bàn cờ' : 'Xếp bàn cờ'}</h1>
             </div>
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              <button type="button" onClick={clearSetup} className="rounded-xl border border-red-400/30 bg-red-500/90 px-3 py-2.5 text-sm font-bold text-white shadow transition hover:bg-red-500 cursor-pointer">Xóa bàn cờ</button>
-              <button type="button" onClick={()=>initialRecognitionMode ? navigate('/dashboard') : setSetupMode(false)} className="rounded-xl border border-border-dark bg-bg-panel-light px-3 py-2.5 text-sm font-bold text-white transition hover:bg-border-dark cursor-pointer">Hủy</button>
-              <button type="button" onClick={startFromSetup} className="rounded-xl bg-brand-primary px-3 py-2.5 text-sm font-extrabold text-bg-dark shadow transition hover:brightness-110 cursor-pointer">Bắt đầu</button>
+            <div className="flex gap-1.5">
+              <button type="button" onClick={() => setSetupBoardOrientation((prev) => (prev === 'white' ? 'black' : 'white'))} title={`Xoay góc nhìn (đang ${setupBoardOrientation === 'white' ? 'Trắng' : 'Đen'} ở dưới) — không đổi ô của quân`} aria-label="Xoay góc nhìn" className="rounded-lg border border-border-dark bg-bg-panel-light px-2.5 py-1.5 text-xs font-bold text-white hover:bg-border-dark">⟲ Xoay</button>
+              <button type="button" onClick={rotateSetupPosition180} title="Chuyển mỗi quân sang ô đối diện qua tâm bàn cờ, không đổi màu" className="rounded-lg border border-[#7FA650]/40 bg-[#7FA650]/10 px-2.5 py-1.5 text-xs font-bold text-[#b9d59a] hover:bg-[#7FA650]/20">Đảo 180°</button>
             </div>
           </div>
-          <aside className="rounded-2xl border border-white/10 bg-bg-panel p-3 shadow-xl">
-            <div className="mb-3 text-center"><div className="text-sm font-bold text-white">Khay quân cờ</div><div className="mt-0.5 text-[11px] text-gray-400">Kéo vào bàn hoặc chạm để chọn</div></div>
-            {([['w','Trắng'],['b','Đen']] as const).map(([color,label]) => (
-              <section key={color} className="mb-4 last:mb-0">
-                <div className="mb-2 flex items-center gap-2 text-xs font-bold text-gray-300"><span className={`h-2.5 w-2.5 rounded-full border ${color === 'w' ? 'border-gray-300 bg-white' : 'border-gray-500 bg-gray-950'}`} />{label}</div>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['k','q','r','b','n','p'] as const).map(type => {
-                    const piece={color,type}; const active=selectedSetupPiece?.color===color&&selectedSetupPiece?.type===type;
-                    const symbol=({k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'} as const)[type];
-                    return <button key={color+type} type="button" draggable onDragStart={e=>{selectSetupPiece(piece);e.dataTransfer.setData('application/chess-piece',JSON.stringify(piece));}} onClick={()=>selectSetupPiece(piece)} title={`${label} - ${type}`} className={`flex h-16 items-center justify-center rounded-xl border text-5xl leading-none transition hover:-translate-y-0.5 hover:shadow-lg cursor-grab active:cursor-grabbing ${color==='w'?'border-white/20 bg-slate-600 text-white [text-shadow:0_2px_2px_rgba(0,0,0,.8)]':'border-gray-300 bg-gray-100 text-gray-950'} ${active?'ring-2 ring-brand-primary ring-offset-2 ring-offset-bg-panel':''}`}>{symbol}</button>;
-                  })}
-                </div>
-              </section>
-            ))}
-            <div role="button" tabIndex={0} onClick={()=>setSelectedSetupPiece(null)} onDragOver={event=>{event.preventDefault();event.dataTransfer.dropEffect='move';}} onDrop={dropSetupPieceInTrash} className={`mt-4 flex min-h-24 flex-col items-center justify-center rounded-xl border-2 border-dashed px-3 py-3 text-center transition cursor-pointer ${draggedSetupSquare?'border-red-400 bg-red-500/20 text-red-200 scale-[1.02]':'border-gray-600 bg-bg-dark/50 text-gray-400 hover:border-red-400/70 hover:bg-red-500/10 hover:text-red-200'}`}>
-              <svg viewBox="0 0 24 24" aria-hidden="true" className="h-9 w-9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 10v6M14 10v6"/></svg>
-              <span className="mt-1 text-xs font-bold">Kéo quân vào đây để xóa</span><span className="mt-0.5 text-[10px] opacity-70">Hoặc chọn thùng rác rồi chạm quân</span>
+
+          <div className="rounded-lg border border-brand-primary/30 bg-brand-primary/[0.06] p-2.5">
+            <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[#a8ca82]">Nhận diện từ ảnh</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="relative inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand-primary px-3 text-xs font-bold text-bg-dark transition hover:brightness-110 cursor-pointer whitespace-nowrap">
+                {predictingFen ? (<><span className="animate-spin text-sm">⏳</span><span>AI đang phân tích…</span></>) : (<><Camera size={14}/><span>Tải ảnh lên</span></>)}
+                <input type="file" accept="image/*" disabled={predictingFen} onChange={handleImageUpload} className="hidden" />
+              </label>
+              <button type="button" onClick={() => void pasteImageFromClipboard()} disabled={predictingFen} title="Dán ảnh từ clipboard (Ctrl+V)" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs font-bold text-gray-200 transition hover:bg-white/[0.08] disabled:opacity-50 cursor-pointer whitespace-nowrap"><Clipboard size={14}/> Dán ảnh</button>
             </div>
-          </aside>
-        </div>
-      </div>
+            <select value={imageOrientation} onChange={(e) => setImageOrientation(e.target.value as 'auto' | 'white' | 'black')} disabled={predictingFen} aria-label="Góc nhìn của ảnh bàn cờ" className="mt-2 h-8 w-full rounded-lg border border-white/10 bg-[#181818] px-2 text-xs font-semibold text-gray-200 outline-none focus:border-brand-primary/70">
+              <option value="auto">Hướng ảnh: tự nhận diện</option>
+              <option value="white">Hướng ảnh: Trắng ở dưới</option>
+              <option value="black">Hướng ảnh: Đen ở dưới</option>
+            </select>
+            <div className="mt-2 flex gap-2">
+              <input type="text" value={inputFen} onChange={(e) => setInputFen(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') applyFenString(inputFen); }} placeholder="Hoặc dán chuỗi FEN…" aria-label="Chuỗi FEN" className="h-8 min-w-0 flex-1 rounded-lg border border-white/10 bg-[#181818] px-2 text-xs font-mono text-white placeholder-gray-600 outline-none focus:border-brand-primary/70" />
+              <button type="button" onClick={() => applyFenString(inputFen)} className="h-8 rounded-lg border border-white/10 bg-white/[0.06] px-3 text-xs font-bold text-white hover:bg-white/10 cursor-pointer">Áp dụng</button>
+            </div>
+            {fenMessage && (
+              <div className={`mt-2 flex items-center justify-between rounded-md px-2.5 py-1.5 text-xs font-semibold ${fenMessage.type === 'success' ? 'border border-emerald-500/30 bg-emerald-500/20 text-emerald-300' : 'border border-red-500/30 bg-red-500/20 text-red-300'}`}>
+                <span>{fenMessage.text}</span>
+                <button onClick={() => setFenMessage(null)} className="ml-2 text-gray-400 hover:text-white cursor-pointer" aria-label="Đóng">✕</button>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <div className="mb-1.5 text-[11px] text-gray-400">Khay quân · kéo vào bàn hoặc chạm để chọn rồi chạm ô</div>
+            {([['w','Trắng'],['b','Đen']] as const).map(([color,label]) => (
+              <div key={color} className="mb-1.5 grid grid-cols-6 gap-1.5" aria-label={`Quân ${label}`}>
+                {(['k','q','r','b','n','p'] as const).map(type => {
+                  const piece={color,type}; const active=selectedSetupPiece?.color===color&&selectedSetupPiece?.type===type;
+                  return <button key={color+type} type="button" draggable onDragStart={e=>{selectSetupPiece(piece);e.dataTransfer.setData('application/chess-piece',JSON.stringify(piece));}} onClick={()=>selectSetupPiece(piece)} title={`${label} - ${type}`} className={`aspect-square rounded-lg border p-1 transition hover:-translate-y-0.5 cursor-grab active:cursor-grabbing ${color==='w'?'border-white/15 bg-[#3a3a3a]':'border-white/15 bg-[#d8d8d8]'} ${active?'ring-2 ring-brand-primary ring-offset-2 ring-offset-bg-panel':''}`}>{renderBoardPiece(`${color}${type.toUpperCase()}`)}</button>;
+                })}
+              </div>
+            ))}
+            <div role="button" tabIndex={0} onClick={()=>setSelectedSetupPiece(null)} onDragOver={event=>{event.preventDefault();event.dataTransfer.dropEffect='move';}} onDrop={dropSetupPieceInTrash} className={`flex items-center justify-center gap-2 rounded-lg border-2 border-dashed px-3 py-2 text-center text-xs font-bold transition cursor-pointer ${draggedSetupSquare?'border-red-400 bg-red-500/20 text-red-200':'border-gray-600 bg-bg-dark/50 text-gray-400 hover:border-red-400/70 hover:bg-red-500/10 hover:text-red-200'}`}>
+              <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 10v6M14 10v6"/></svg>
+              Kéo quân vào đây để xóa
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 border-t border-border-dark/60 pt-3">
+            <button type="button" onClick={clearSetup} className="rounded-lg border border-red-400/30 bg-red-500/80 px-2 py-2 text-sm font-bold text-white transition hover:bg-red-500 cursor-pointer">Xóa bàn</button>
+            <button type="button" onClick={()=>initialRecognitionMode ? navigate('/dashboard') : setSetupMode(false)} className="rounded-lg border border-border-dark bg-bg-panel-light px-2 py-2 text-sm font-bold text-white transition hover:bg-border-dark cursor-pointer">Hủy</button>
+            <button type="button" onClick={startFromSetup} className="rounded-lg bg-brand-primary px-2 py-2 text-sm font-extrabold text-bg-dark shadow transition hover:brightness-110 cursor-pointer">Bắt đầu</button>
+          </div>
+        </aside>
+      </main>
     </div>
   );
-
   return (
     <div className="ui-fade-in">
       <aside className="hidden">
@@ -1063,8 +1006,8 @@ function getGameEnding(chess: Chess): string | null {
   return null;
 }
 
-function renderBoardPiece(pieceType: 'wK' | 'bK') {
-  const Piece = defaultPieces[pieceType];
+function renderBoardPiece(pieceType: string) {
+  const Piece = defaultPieces[pieceType as keyof typeof defaultPieces];
   return Piece ? <Piece svgStyle={{ width: '100%', height: '100%' }} /> : null;
 }
 

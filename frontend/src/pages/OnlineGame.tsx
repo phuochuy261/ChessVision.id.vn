@@ -9,7 +9,8 @@ import { Button } from '../components/ui/Button';
 import { api, getErrorMessage } from '../lib/api';
 import { requiresPromotion, type PendingPromotion, type PromotionPiece } from '../lib/promotion';
 import { canClickWith, canDragWith, useBoardPrefs } from '../lib/boardPrefs';
-import { addMoveHints, addPremoveHints, PREMOVE_STYLE, premoveTargets } from '../lib/moveHints';
+import { addMoveHints, PREMOVE_STYLE, SELECTED_STYLE } from '../lib/moveHints';
+import { applyPremoves, boardFromFen, MAX_PREMOVES, premoveDestinations, resolvePremove, toPositionObject, type Premove } from '../lib/premove';
 import { playMoveSound, playSound } from '../lib/sound';
 import { formatClock, formatTimeControl, request, speedOf, useOnline, type Color, type OnlineSeat, type OnlineState } from '../lib/online';
 
@@ -93,10 +94,12 @@ export default function OnlineGame() {
   };
 
   const prefs = useBoardPrefs();
-  const [premove, setPremove] = useState<{ from: string; to: string } | null>(null);
+  const [premoves, setPremoves] = useState<Premove[]>([]);
   const canPlay = Boolean(state && myColor && state.status === 'playing');
   const premoveMode = canPlay && !myTurn && prefs.premove;
   const ownSoundAt = useRef<number | null>(null);
+  // The board as it will look after the queued premoves (what the player sees and premoves from).
+  const virtualBoard = useMemo(() => applyPremoves(boardFromFen(fen), premoves), [fen, premoves]);
 
   const sendMove = async (from: string, to: string, promotion?: PromotionPiece) => {
     const preview = new Chess(fen);
@@ -133,8 +136,9 @@ export default function OnlineGame() {
       void sendMove(from, to);
       return 'played';
     }
-    if (premoveMode && myColor && premoveTargets(fen, from, myColor).includes(to)) {
-      setPremove({ from, to });
+    if (premoveMode && virtualBoard[from]?.color === myColor && premoveDestinations(virtualBoard, from).includes(to)) {
+      if (premoves.length >= MAX_PREMOVES) return 'none';
+      setPremoves((queue) => [...queue, { from, to }]);
       setSelected(null);
       playSound('premove');
       return 'premove';
@@ -142,18 +146,21 @@ export default function OnlineGame() {
     return 'none';
   };
 
-  // Play the queued premove as soon as it is our turn (dropped if no longer legal).
+  // When it is our turn, play the first queued premove if it is legal in the
+  // real position; otherwise cancel the whole queue (like Chess.com).
   useEffect(() => {
-    if (!premove || !state) return;
-    if (state.status !== 'playing') return setPremove(null);
+    if (!premoves.length || !state) return;
+    if (state.status !== 'playing') return setPremoves([]);
     if (!myTurn) return;
-    const queued = premove;
-    setPremove(null);
-    const position = new Chess(state.fen);
-    const piece = position.get(queued.from as Square);
-    const legal = position.moves({ square: queued.from as Square, verbose: true }).some((move) => move.to === queued.to);
-    if (!piece || piece.color !== myColor || !legal) return;
-    void sendMove(queued.from, queued.to, requiresPromotion(piece, queued.to) ? 'q' : undefined);
+    const [first, ...rest] = premoves;
+    const move = resolvePremove(state.fen, first);
+    if (!move) {
+      setPremoves([]);
+      playSound('illegal');
+      return;
+    }
+    setPremoves(rest);
+    void sendMove(move.from, move.to, move.promotion).then((sent) => { if (!sent) setPremoves([]); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myTurn, state?.fen, state?.status]);
 
@@ -182,17 +189,17 @@ export default function OnlineGame() {
 
   const onSquareClick = ({ square }: { square: string }) => {
     if (!canPlay || pendingPromotion || !canClickWith(prefs.moveMode)) return;
-    const piece = chess.get(square as Square);
+    const piece = myTurn ? chess.get(square as Square) : virtualBoard[square];
     if (selected && selected !== square) {
       if (tryMove(selected, square) !== 'none') return;
       if (piece?.color === myColor) return setSelected(square);
       return setSelected(null);
     }
-    if (!selected && premove && piece?.color !== myColor) setPremove(null);
     setSelected(piece?.color === myColor && selected !== square && (myTurn || premoveMode) ? square : null);
   };
 
-  const cancelPremove = () => { setPremove(null); setSelected(null); };
+  /** Right click anywhere on the board: cancel every queued premove. */
+  const cancelPremoves = () => { setPremoves([]); setSelected(null); };
 
   const squareStyles = useMemo(() => {
     const styles: Record<string, CSSProperties> = {};
@@ -203,16 +210,21 @@ export default function OnlineGame() {
     }
     if (chess.inCheck()) {
       const king = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn());
-      if (king) styles[king.square] = { ...styles[king.square], background: 'radial-gradient(circle, rgba(235,64,52,.9) 0%, rgba(235,64,52,.45) 45%, transparent 75%)' };
+      if (king) styles[king.square] = { ...styles[king.square], backgroundImage: 'radial-gradient(circle, rgba(235,64,52,.9) 0%, rgba(235,64,52,.45) 45%, transparent 75%)' };
     }
-    if (premove) {
-      styles[premove.from] = { ...styles[premove.from], ...PREMOVE_STYLE };
-      styles[premove.to] = { ...styles[premove.to], ...PREMOVE_STYLE };
+    for (const { from, to } of premoves) {
+      styles[from] = { ...styles[from], ...PREMOVE_STYLE };
+      styles[to] = { ...styles[to], ...PREMOVE_STYLE };
     }
     if (myTurn) addMoveHints(styles, chess, selected);
-    else if (premoveMode && myColor) addPremoveHints(styles, fen, selected, myColor);
+    else if (premoveMode && selected) {
+      styles[selected] = { ...styles[selected], ...SELECTED_STYLE };
+      for (const square of premoveDestinations(virtualBoard, selected)) {
+        styles[square] = { ...styles[square], backgroundImage: 'radial-gradient(circle, rgba(0,0,0,.24) 22%, transparent 24%)' };
+      }
+    }
     return styles;
-  }, [chess, fen, selected, state?.lastMove, optimisticFen, premove, myTurn, premoveMode, myColor]);
+  }, [chess, selected, state?.lastMove, optimisticFen, premoves, myTurn, premoveMode, virtualBoard]);
 
   const drawAction = (action: 'offer' | 'accept' | 'decline') => void request('game:draw', { gameId, action });
   const resign = async () => { setConfirmResign(false); await request('game:resign', { gameId }); };
@@ -282,7 +294,7 @@ export default function OnlineGame() {
           >
             <Chessboard options={{
               id: 'online-board',
-              position: fen,
+              position: premoves.length ? toPositionObject(virtualBoard) : fen,
               boardOrientation: orientation,
               animationDurationInMs: 150,
               showAnimations: true,
@@ -292,10 +304,12 @@ export default function OnlineGame() {
               onPieceDrag: ({ square }: { square: string | null }) => setSelected(square),
               onPieceDrop: ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => {
                 setSelected(null);
-                return targetSquare ? tryMove(sourceSquare, targetSquare) === 'played' : false;
+                if (!targetSquare) return false;
+                const result = tryMove(sourceSquare, targetSquare);
+                return result === 'played' || (result === 'premove' && !myTurn);
               },
               onSquareClick,
-              onSquareRightClick: cancelPremove,
+              onSquareRightClick: cancelPremoves,
               squareStyles,
               draggingPieceStyle: { filter: 'drop-shadow(0 10px 12px rgba(0,0,0,.38))', transform: 'scale(1.07)' },
               draggingPieceGhostStyle: { opacity: 0.22 },
@@ -324,7 +338,7 @@ export default function OnlineGame() {
             )}
             {state.status === 'playing' && myColor && (
               <div className={`mt-3 rounded-lg px-3 py-2 text-center text-sm font-semibold ${myTurn ? 'bg-[#7FA650]/15 text-[#b7d798]' : 'bg-white/[0.04] text-[#999]'}`}>
-                {myTurn ? 'Đến lượt bạn' : premove ? `Premove ${premove.from}→${premove.to} · chuột phải để hủy` : 'Đang chờ đối thủ đi…'}
+                {myTurn ? 'Đến lượt bạn' : premoves.length ? `${premoves.length} premove: ${premoves.map((p) => `${p.from}→${p.to}`).join(', ')} · chuột phải để hủy`  : 'Đang chờ đối thủ đi…'}
               </div>
             )}
           </div>
