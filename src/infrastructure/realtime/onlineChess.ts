@@ -1,0 +1,509 @@
+import type { Server as HttpServer } from "http";
+import crypto from "crypto";
+import { Server, Socket } from "socket.io";
+import { Chess, Square } from "chess.js";
+import { verifyToken } from "../auth/jwt";
+import { prisma } from "../database/prisma";
+
+/**
+ * Real-time games between two people (Socket.IO).
+ *
+ * The server is authoritative: it validates every move with chess.js and owns
+ * both clocks (initial time + increment per move, Fischer). Clocks start after
+ * each side has made a first move (like Lichess); a side that does not make its
+ * first move in time aborts the game. Live games live in memory (single Render
+ * instance); finished games are saved for logged-in players.
+ */
+
+type Color = "w" | "b";
+
+interface TimeControl {
+  initial: number; // seconds
+  increment: number; // seconds
+}
+
+interface Identity {
+  id: string; // userId or "guest:<uuid>"
+  userId: string | null;
+  name: string;
+}
+
+interface Seat extends Identity {
+  sockets: Set<string>;
+  disconnectTimer: NodeJS.Timeout | null;
+}
+
+interface LiveGame {
+  id: string;
+  white: Seat;
+  black: Seat;
+  chess: Chess;
+  timeControl: TimeControl;
+  clocks: Record<Color, number>; // remaining ms at turn start
+  turnStartedAt: number;
+  status: "playing" | "ended";
+  result: "1-0" | "0-1" | "1/2-1/2" | "*";
+  termination: string | null;
+  drawOffer: Color | null;
+  lastMove: { from: string; to: string } | null;
+  timer: NodeJS.Timeout | null;
+  createdAt: number;
+  endedAt: number | null;
+}
+
+interface Seek {
+  identity: Identity;
+  socketId: string;
+  timeControl: TimeControl;
+  key: string;
+}
+
+interface Challenge {
+  code: string;
+  identity: Identity;
+  socketId: string;
+  timeControl: TimeControl;
+  createdAt: number;
+}
+
+const FIRST_MOVE_MS = 30_000;
+const RECONNECT_GRACE_MS = 60_000;
+const ENDED_GAME_TTL_MS = 30 * 60_000;
+const CHALLENGE_TTL_MS = 30 * 60_000;
+
+const games = new Map<string, LiveGame>();
+const activeGameByPlayer = new Map<string, string>();
+const seeks = new Map<string, Seek>(); // by player id
+const challenges = new Map<string, Challenge>();
+
+const tcKey = (tc: TimeControl) => `${tc.initial}+${tc.increment}`;
+const tcLabel = (tc: TimeControl) => `${tc.initial % 60 === 0 ? tc.initial / 60 : (tc.initial / 60).toFixed(1)}+${tc.increment}`;
+
+function parseTimeControl(raw: any): TimeControl | null {
+  const initial = Math.round(Number(raw?.initial));
+  const increment = Math.round(Number(raw?.increment));
+  if (!Number.isFinite(initial) || !Number.isFinite(increment)) return null;
+  if (initial < 15 || initial > 3 * 60 * 60) return null;
+  if (increment < 0 || increment > 180) return null;
+  return { initial, increment };
+}
+
+async function identify(socket: Socket): Promise<Identity> {
+  const auth = socket.handshake.auth || {};
+  if (typeof auth.token === "string" && auth.token) {
+    try {
+      const payload = verifyToken(auth.token);
+      const user = await prisma.user.findUnique({ where: { id: payload.id }, select: { id: true, name: true } });
+      if (user) return { id: user.id, userId: user.id, name: user.name };
+    } catch {
+      // fall back to guest
+    }
+  }
+  const guestId = typeof auth.guestId === "string" && /^[a-zA-Z0-9-]{8,64}$/.test(auth.guestId)
+    ? auth.guestId
+    : crypto.randomUUID();
+  return { id: `guest:${guestId}`, userId: null, name: `Khách ${guestId.replace(/-/g, "").slice(-4).toUpperCase()}` };
+}
+
+function colorOf(game: LiveGame, playerId: string): Color | null {
+  if (game.white.id === playerId) return "w";
+  if (game.black.id === playerId) return "b";
+  return null;
+}
+
+const seatOf = (game: LiveGame, color: Color) => (color === "w" ? game.white : game.black);
+const other = (color: Color): Color => (color === "w" ? "b" : "w");
+const plyOf = (game: LiveGame) => game.chess.history().length;
+const clocksRunning = (game: LiveGame) => plyOf(game) >= 2;
+
+function remaining(game: LiveGame, color: Color, now = Date.now()): number {
+  if (game.status !== "playing" || !clocksRunning(game) || game.chess.turn() !== color) return game.clocks[color];
+  return Math.max(0, game.clocks[color] - (now - game.turnStartedAt));
+}
+
+function snapshot(game: LiveGame) {
+  const now = Date.now();
+  const seat = (s: Seat) => ({ name: s.name, isGuest: !s.userId, connected: s.sockets.size > 0 });
+  return {
+    id: game.id,
+    fen: game.chess.fen(),
+    moves: game.chess.history(),
+    lastMove: game.lastMove,
+    turn: game.chess.turn(),
+    inCheck: game.chess.inCheck(),
+    white: seat(game.white),
+    black: seat(game.black),
+    timeControl: game.timeControl,
+    clock: {
+      whiteMs: remaining(game, "w", now),
+      blackMs: remaining(game, "b", now),
+      running: game.status === "playing" && clocksRunning(game) ? game.chess.turn() : null,
+      firstMoveDeadlineMs: game.status === "playing" && !clocksRunning(game)
+        ? Math.max(0, FIRST_MOVE_MS - (now - game.turnStartedAt))
+        : null,
+    },
+    status: game.status,
+    result: game.result,
+    termination: game.termination,
+    drawOffer: game.drawOffer,
+  };
+}
+
+function hasMatingMaterial(chess: Chess, color: Color): boolean {
+  const pieces = chess.board().flat().filter((p) => p && p.color === color).map((p) => p!.type);
+  const nonKing = pieces.filter((t) => t !== "k");
+  if (nonKing.some((t) => t === "q" || t === "r" || t === "p")) return true;
+  return nonKing.length >= 2; // two minors can mate (in practice); a lone minor cannot
+}
+
+export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string[]): Server {
+  const io = new Server(httpServer, {
+    cors: { origin: allowedOrigins, credentials: true },
+    maxHttpBufferSize: 16 * 1024,
+  });
+
+  const broadcastState = (game: LiveGame) => io.to(`game:${game.id}`).emit("game:state", snapshot(game));
+
+  const lobbyStats = () => {
+    const bySeek: Record<string, number> = {};
+    for (const seek of seeks.values()) bySeek[seek.key] = (bySeek[seek.key] || 0) + 1;
+    let playing = 0;
+    for (const game of games.values()) if (game.status === "playing") playing++;
+    return { online: io.engine.clientsCount, playing, seeks: bySeek };
+  };
+  let statsQueued = false;
+  const emitLobbyStats = () => {
+    if (statsQueued) return;
+    statsQueued = true;
+    setTimeout(() => {
+      statsQueued = false;
+      io.emit("lobby:stats", lobbyStats());
+    }, 300);
+  };
+
+  const scheduleTimer = (game: LiveGame) => {
+    if (game.timer) clearTimeout(game.timer);
+    game.timer = null;
+    if (game.status !== "playing") return;
+    const turn = game.chess.turn();
+    if (!clocksRunning(game)) {
+      const wait = Math.max(0, FIRST_MOVE_MS - (Date.now() - game.turnStartedAt));
+      game.timer = setTimeout(() => {
+        if (game.status === "playing" && !clocksRunning(game)) void endGame(game, "*", "Ván bị hủy: không đi nước đầu tiên kịp thời");
+      }, wait + 50);
+      return;
+    }
+    game.timer = setTimeout(() => {
+      if (game.status !== "playing" || game.chess.turn() !== turn) return;
+      if (remaining(game, turn) > 0) return scheduleTimer(game);
+      game.clocks[turn] = 0;
+      const winner = other(turn);
+      if (!hasMatingMaterial(game.chess, winner)) {
+        void endGame(game, "1/2-1/2", `${turn === "w" ? "Trắng" : "Đen"} hết giờ, đối thủ không đủ quân chiếu hết`);
+      } else {
+        void endGame(game, winner === "w" ? "1-0" : "0-1", `${turn === "w" ? "Trắng" : "Đen"} hết giờ`);
+      }
+    }, remaining(game, turn) + 50);
+  };
+
+  async function endGame(game: LiveGame, result: LiveGame["result"], termination: string) {
+    if (game.status === "ended") return;
+    const now = Date.now();
+    for (const color of ["w", "b"] as Color[]) game.clocks[color] = remaining(game, color, now);
+    game.status = "ended";
+    game.result = result;
+    game.termination = termination;
+    game.drawOffer = null;
+    game.endedAt = now;
+    if (game.timer) clearTimeout(game.timer);
+    game.timer = null;
+    for (const seat of [game.white, game.black]) {
+      if (seat.disconnectTimer) clearTimeout(seat.disconnectTimer);
+      seat.disconnectTimer = null;
+      if (activeGameByPlayer.get(seat.id) === game.id) activeGameByPlayer.delete(seat.id);
+    }
+    broadcastState(game);
+    emitLobbyStats();
+    setTimeout(() => games.delete(game.id), ENDED_GAME_TTL_MS).unref();
+
+    const aborted = result === "*";
+    if (!aborted && (game.white.userId || game.black.userId)) {
+      try {
+        const date = new Date(game.createdAt).toISOString().slice(0, 10).replace(/-/g, ".");
+        const headers: Record<string, string> = {
+          Event: "ChessVision Online",
+          Site: "https://chessvision.id.vn",
+          Date: date,
+          White: game.white.name,
+          Black: game.black.name,
+          Result: result,
+          TimeControl: `${game.timeControl.initial}+${game.timeControl.increment}`,
+          Termination: termination,
+        };
+        for (const [key, value] of Object.entries(headers)) game.chess.setHeader(key, value);
+        await prisma.onlineGame.create({
+          data: {
+            id: game.id,
+            whiteUserId: game.white.userId,
+            blackUserId: game.black.userId,
+            whiteName: game.white.name,
+            blackName: game.black.name,
+            timeControl: tcLabel(game.timeControl),
+            result,
+            termination,
+            pgn: game.chess.pgn(),
+            moveCount: plyOf(game),
+          },
+        });
+      } catch (err) {
+        console.error("Saving online game failed:", err);
+      }
+    }
+  }
+
+  const seatFor = (identity: Identity, socketId: string): Seat => ({
+    ...identity,
+    sockets: new Set([socketId]),
+    disconnectTimer: null,
+  });
+
+  function startGame(a: { identity: Identity; socketId: string }, b: { identity: Identity; socketId: string }, timeControl: TimeControl) {
+    const [whiteSide, blackSide] = Math.random() < 0.5 ? [a, b] : [b, a];
+    const id = crypto.randomUUID();
+    const game: LiveGame = {
+      id,
+      white: seatFor(whiteSide.identity, whiteSide.socketId),
+      black: seatFor(blackSide.identity, blackSide.socketId),
+      chess: new Chess(),
+      timeControl,
+      clocks: { w: timeControl.initial * 1000, b: timeControl.initial * 1000 },
+      turnStartedAt: Date.now(),
+      status: "playing",
+      result: "*",
+      termination: null,
+      drawOffer: null,
+      lastMove: null,
+      timer: null,
+      createdAt: Date.now(),
+      endedAt: null,
+    };
+    games.set(id, game);
+    for (const side of [whiteSide, blackSide]) {
+      activeGameByPlayer.set(side.identity.id, id);
+      seeks.delete(side.identity.id);
+      for (const [code, challenge] of challenges) if (challenge.identity.id === side.identity.id) challenges.delete(code);
+    }
+    // Every socket of both players joins the room (the same person may have several tabs).
+    for (const [, socket] of io.sockets.sockets) {
+      const playerId = (socket.data.identity as Identity | undefined)?.id;
+      if (playerId === game.white.id || playerId === game.black.id) {
+        seatOf(game, colorOf(game, playerId)!).sockets.add(socket.id);
+        socket.join(`game:${id}`);
+        socket.emit("game:start", { gameId: id, color: colorOf(game, playerId) });
+      }
+    }
+    scheduleTimer(game);
+    broadcastState(game);
+    emitLobbyStats();
+  }
+
+  io.on("connection", async (socket) => {
+    const identity = await identify(socket);
+    socket.data.identity = identity;
+    socket.emit("me", { id: identity.id, name: identity.name, isGuest: !identity.userId, activeGameId: activeGameByPlayer.get(identity.id) || null });
+    emitLobbyStats();
+
+    const activeGame = () => {
+      const id = activeGameByPlayer.get(identity.id);
+      return id ? games.get(id) : undefined;
+    };
+    const reply = (ack: unknown, payload: Record<string, unknown>) => {
+      if (typeof ack === "function") ack(payload);
+    };
+    const playerGame = (gameId: unknown) => {
+      const game = games.get(String(gameId));
+      if (!game) return { error: "Không tìm thấy ván cờ" } as const;
+      const color = colorOf(game, identity.id);
+      if (!color) return { error: "Bạn không phải người chơi của ván này" } as const;
+      return { game, color } as const;
+    };
+
+    socket.on("lobby:stats", (ack) => reply(ack, lobbyStats()));
+
+    socket.on("seek:start", (raw, ack) => {
+      const timeControl = parseTimeControl(raw);
+      if (!timeControl) return reply(ack, { ok: false, error: "Thời gian không hợp lệ" });
+      if (activeGame()?.status === "playing") return reply(ack, { ok: false, error: "Bạn đang có một ván chưa kết thúc", activeGameId: activeGame()!.id });
+      const key = tcKey(timeControl);
+      seeks.delete(identity.id);
+      const opponent = [...seeks.values()].find((seek) => seek.key === key && seek.identity.id !== identity.id);
+      if (opponent) {
+        seeks.delete(opponent.identity.id);
+        reply(ack, { ok: true, matched: true });
+        startGame(opponent, { identity, socketId: socket.id }, timeControl);
+        return;
+      }
+      seeks.set(identity.id, { identity, socketId: socket.id, timeControl, key });
+      reply(ack, { ok: true, matched: false });
+      emitLobbyStats();
+    });
+
+    socket.on("seek:cancel", (ack) => {
+      seeks.delete(identity.id);
+      reply(ack, { ok: true });
+      emitLobbyStats();
+    });
+
+    socket.on("challenge:create", (raw, ack) => {
+      const timeControl = parseTimeControl(raw);
+      if (!timeControl) return reply(ack, { ok: false, error: "Thời gian không hợp lệ" });
+      if (activeGame()?.status === "playing") return reply(ack, { ok: false, error: "Bạn đang có một ván chưa kết thúc", activeGameId: activeGame()!.id });
+      for (const [code, challenge] of challenges) if (challenge.identity.id === identity.id) challenges.delete(code);
+      const code = crypto.randomBytes(5).toString("base64url");
+      challenges.set(code, { code, identity, socketId: socket.id, timeControl, createdAt: Date.now() });
+      reply(ack, { ok: true, code, timeControl });
+    });
+
+    socket.on("challenge:info", (raw, ack) => {
+      const challenge = challenges.get(String(raw?.code || ""));
+      if (!challenge || Date.now() - challenge.createdAt > CHALLENGE_TTL_MS) return reply(ack, { ok: false, error: "Lời mời không còn hiệu lực" });
+      reply(ack, { ok: true, from: challenge.identity.name, timeControl: challenge.timeControl, isOwn: challenge.identity.id === identity.id });
+    });
+
+    socket.on("challenge:accept", (raw, ack) => {
+      const challenge = challenges.get(String(raw?.code || ""));
+      if (!challenge || Date.now() - challenge.createdAt > CHALLENGE_TTL_MS) return reply(ack, { ok: false, error: "Lời mời không còn hiệu lực" });
+      if (challenge.identity.id === identity.id) return reply(ack, { ok: false, error: "Hãy gửi link này cho người khác" });
+      if (activeGame()?.status === "playing") return reply(ack, { ok: false, error: "Bạn đang có một ván chưa kết thúc", activeGameId: activeGame()!.id });
+      const creatorBusy = activeGameByPlayer.has(challenge.identity.id);
+      if (creatorBusy) {
+        challenges.delete(challenge.code);
+        return reply(ack, { ok: false, error: "Người mời đang chơi ván khác" });
+      }
+      challenges.delete(challenge.code);
+      reply(ack, { ok: true });
+      startGame(challenge, { identity, socketId: socket.id }, challenge.timeControl);
+    });
+
+    socket.on("challenge:cancel", (ack) => {
+      for (const [code, challenge] of challenges) if (challenge.identity.id === identity.id) challenges.delete(code);
+      reply(ack, { ok: true });
+    });
+
+    socket.on("game:join", (raw, ack) => {
+      const game = games.get(String(raw?.gameId || ""));
+      if (!game) return reply(ack, { ok: false, error: "Ván cờ không tồn tại hoặc đã quá hạn" });
+      socket.join(`game:${game.id}`);
+      const color = colorOf(game, identity.id);
+      if (color) {
+        const seat = seatOf(game, color);
+        seat.sockets.add(socket.id);
+        if (seat.disconnectTimer) clearTimeout(seat.disconnectTimer);
+        seat.disconnectTimer = null;
+        broadcastState(game);
+      }
+      reply(ack, { ok: true, color, state: snapshot(game) });
+    });
+
+    socket.on("game:move", (raw, ack) => {
+      const found = playerGame(raw?.gameId);
+      if ("error" in found) return reply(ack, { ok: false, error: found.error });
+      const { game, color } = found;
+      if (game.status !== "playing") return reply(ack, { ok: false, error: "Ván cờ đã kết thúc" });
+      if (game.chess.turn() !== color) return reply(ack, { ok: false, error: "Chưa tới lượt bạn" });
+
+      const now = Date.now();
+      const running = clocksRunning(game);
+      if (running && remaining(game, color, now) <= 0) {
+        scheduleTimer(game);
+        return reply(ack, { ok: false, error: "Hết giờ" });
+      }
+      let move;
+      try {
+        move = game.chess.move({ from: String(raw?.from) as Square, to: String(raw?.to) as Square, promotion: raw?.promotion ? String(raw.promotion) : undefined });
+      } catch {
+        move = null;
+      }
+      if (!move) return reply(ack, { ok: false, error: "Nước đi không hợp lệ", state: snapshot(game) });
+
+      if (running) {
+        game.clocks[color] = game.clocks[color] - (now - game.turnStartedAt) + game.timeControl.increment * 1000;
+      }
+      game.turnStartedAt = now;
+      game.lastMove = { from: move.from, to: move.to };
+      game.drawOffer = null;
+      reply(ack, { ok: true });
+
+      if (game.chess.isCheckmate()) return void endGame(game, color === "w" ? "1-0" : "0-1", "Chiếu hết");
+      if (game.chess.isStalemate()) return void endGame(game, "1/2-1/2", "Hết nước đi (pat)");
+      if (game.chess.isInsufficientMaterial()) return void endGame(game, "1/2-1/2", "Không đủ quân chiếu hết");
+      if (game.chess.isThreefoldRepetition()) return void endGame(game, "1/2-1/2", "Lặp lại thế cờ 3 lần");
+      if (game.chess.isDrawByFiftyMoves()) return void endGame(game, "1/2-1/2", "Luật 50 nước");
+      scheduleTimer(game);
+      broadcastState(game);
+    });
+
+    socket.on("game:resign", (raw, ack) => {
+      const found = playerGame(raw?.gameId);
+      if ("error" in found) return reply(ack, { ok: false, error: found.error });
+      const { game, color } = found;
+      if (game.status !== "playing") return reply(ack, { ok: false, error: "Ván cờ đã kết thúc" });
+      reply(ack, { ok: true });
+      if (plyOf(game) < 2) return void endGame(game, "*", `${color === "w" ? "Trắng" : "Đen"} hủy ván`);
+      void endGame(game, color === "w" ? "0-1" : "1-0", `${color === "w" ? "Trắng" : "Đen"} xin thua`);
+    });
+
+    socket.on("game:draw", (raw, ack) => {
+      const found = playerGame(raw?.gameId);
+      if ("error" in found) return reply(ack, { ok: false, error: found.error });
+      const { game, color } = found;
+      if (game.status !== "playing") return reply(ack, { ok: false, error: "Ván cờ đã kết thúc" });
+      const action = String(raw?.action || "offer");
+      if (action === "offer") {
+        if (game.drawOffer === other(color)) {
+          reply(ack, { ok: true });
+          return void endGame(game, "1/2-1/2", "Hai bên đồng ý hòa");
+        }
+        game.drawOffer = color;
+      } else if (action === "accept") {
+        if (game.drawOffer !== other(color)) return reply(ack, { ok: false, error: "Không có lời cầu hòa" });
+        reply(ack, { ok: true });
+        return void endGame(game, "1/2-1/2", "Hai bên đồng ý hòa");
+      } else if (action === "decline") {
+        if (game.drawOffer === other(color)) game.drawOffer = null;
+      }
+      reply(ack, { ok: true });
+      broadcastState(game);
+    });
+
+    socket.on("disconnect", () => {
+      seeks.delete(identity.id);
+      for (const [code, challenge] of challenges) if (challenge.socketId === socket.id) challenges.delete(code);
+      const game = activeGame();
+      if (game && game.status === "playing") {
+        const color = colorOf(game, identity.id);
+        if (color) {
+          const seat = seatOf(game, color);
+          seat.sockets.delete(socket.id);
+          if (seat.sockets.size === 0 && !seat.disconnectTimer) {
+            seat.disconnectTimer = setTimeout(() => {
+              seat.disconnectTimer = null;
+              if (game.status !== "playing" || seat.sockets.size > 0) return;
+              if (plyOf(game) < 2) void endGame(game, "*", "Ván bị hủy: người chơi rời đi");
+              else void endGame(game, color === "w" ? "0-1" : "1-0", `${color === "w" ? "Trắng" : "Đen"} rời ván`);
+            }, RECONNECT_GRACE_MS);
+          }
+          broadcastState(game);
+        }
+      }
+      emitLobbyStats();
+    });
+  });
+
+  setInterval(() => {
+    const now = Date.now();
+    for (const [code, challenge] of challenges) if (now - challenge.createdAt > CHALLENGE_TTL_MS) challenges.delete(code);
+  }, 60_000).unref();
+
+  return io;
+}

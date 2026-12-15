@@ -31,7 +31,7 @@ export class AnalyzeGameUseCase {
   ) {}
 
   async execute(
-    userId: string,
+    userId: string | null,
     pgnText: string,
     options?: { engineSource?: "offline" | "online" }
   ): Promise<GameWithMoves> {
@@ -41,7 +41,7 @@ export class AnalyzeGameUseCase {
 
     const game = await this.gameRepository.createWithMoves(
       {
-        userId,
+        userId: userId ?? undefined,
         event: parsed.event,
         site: parsed.site,
         date: parsed.date,

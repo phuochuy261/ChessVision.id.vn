@@ -33,7 +33,35 @@ function requireUserId(req: AuthenticatedRequest): string {
   return req.user.id;
 }
 
+const GUEST_GAME_TTL_MS = 24 * 60 * 60 * 1000;
+let lastGuestCleanup = 0;
+
+/** Guest analyses are stored without an owner so the analysis page can open them; drop them after a day. */
+async function cleanupExpiredGuestGames(): Promise<void> {
+  if (Date.now() - lastGuestCleanup < 60 * 60 * 1000) return;
+  lastGuestCleanup = Date.now();
+  try {
+    await prisma.game.deleteMany({ where: { userId: null, createdAt: { lt: new Date(Date.now() - GUEST_GAME_TTL_MS) } } });
+  } catch (err) {
+    console.error("Guest game cleanup failed:", err);
+  }
+}
+
 export class GameController {
+  async getOnlineGames(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = requireUserId(req);
+      const games = await prisma.onlineGame.findMany({
+        where: { OR: [{ whiteUserId: userId }, { blackUserId: userId }] },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      });
+      res.status(200).json({ status: "success", data: { games } });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async getRecognizedPositions(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = requireUserId(req);
@@ -86,9 +114,8 @@ export class GameController {
 
   async getGameDetails(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const userId = requireUserId(req);
       const id = String(req.params.id);
-      const game = await getGameDetailsUseCase.execute(id, userId);
+      const game = await getGameDetailsUseCase.execute(id, req.user?.id);
 
       res.status(200).json({
         status: "success",
@@ -116,13 +143,14 @@ export class GameController {
 
   async analyzeGame(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const userId = requireUserId(req);
+      const userId = req.user?.id ?? null;
       const pgn = (req.body?.pgn as string) || "";
       if (!pgn.trim()) {
         throw new BadRequestError("Vui lòng cung cấp nội dung PGN");
       }
 
       const engineSource = req.body?.engineSource as 'offline' | 'online' | undefined;
+      if (!userId) await cleanupExpiredGuestGames();
       const game = await analyzeGameUseCase.execute(userId, pgn, { engineSource });
 
       res.status(201).json({
@@ -137,7 +165,6 @@ export class GameController {
 
   async analyzePosition(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      requireUserId(req);
       const fen = String(req.body?.fen || "").trim();
       if (!fen || fen.split(" ").length < 4) throw new BadRequestError("FEN không hợp lệ");
       const depth = Math.max(6, Math.min(22, Number(req.body?.depth) || 14));
@@ -180,7 +207,7 @@ export class GameController {
 
   async predictFen(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const userId = requireUserId(req);
+      const userId = req.user?.id;
       const imageBase64 = String(req.body?.imageBase64 || "").trim();
       const orientation = String(req.body?.orientation || "auto").trim().toLowerCase();
       if (!imageBase64) {
@@ -204,9 +231,10 @@ export class GameController {
         throw new BadRequestError("Kết quả nhận diện không đúng định dạng");
       }
 
-      const recognizedPosition = await prisma.recognizedPosition.create({
-        data: { userId, fen: String(result.fen) },
-      });
+      // Only accounts keep a history of recognised positions.
+      const recognizedPosition = userId
+        ? await prisma.recognizedPosition.create({ data: { userId, fen: String(result.fen) } })
+        : null;
       res.status(200).json({
         status: "success",
         message: "Nhận diện vị trí bàn cờ từ ảnh thành công",

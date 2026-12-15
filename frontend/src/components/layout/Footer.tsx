@@ -1,1 +1,1 @@
-export default function Footer() { return <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] px-1 py-5 text-[11px] text-[#666]"><span>© 2026 ChessEval</span><span>Phân tích cờ vua với Stockfish</span></footer>; }
+export default function Footer() { return <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] px-1 py-5 text-[11px] text-[#666]"><span>© 2026 ChessVision</span><span>Phân tích cờ vua với Stockfish</span></footer>; }

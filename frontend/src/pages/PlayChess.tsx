@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Chess, type Square } from 'chess.js';
 import { Chessboard, defaultPieces, type Arrow } from 'react-chessboard';
+import ResizableBoard from '../components/chess/ResizableBoard';
 import { Bot, Brain, Camera, Circle, Clipboard, Users } from 'lucide-react';
 import PromotionPicker from '../components/chess/PromotionPicker';
 import { api, getErrorMessage } from '../lib/api';
@@ -868,9 +869,20 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
         )}
       </div>
 
-      <main className="mx-auto grid max-w-[1100px] gap-4 lg:grid-cols-[minmax(0,525px)_1fr]">
-        <div className="flex flex-col">
-          <div className="relative aspect-square w-full max-w-[525px] overflow-hidden rounded-lg shadow-2xl">
+      <main className="mx-auto flex max-w-[1400px] flex-wrap items-start justify-center gap-4">
+        <div className="flex min-w-0 flex-col">
+          <ResizableBoard
+            storageId="play"
+            reserveHeight={310}
+            overlay={pendingPromotion ? (
+              <PromotionPicker
+                color={pendingPromotion.color}
+                square={pendingPromotion.to}
+                orientation={boardOrientation}
+                onSelect={completePromotion}
+              />
+            ) : null}
+          >
             <Chessboard options={{
               id: 'play-board',
               position: setupMode ? setupFen : boardPosition,
@@ -889,15 +901,7 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
               darkSquareStyle: { backgroundColor: '#769656' },
               lightSquareStyle: { backgroundColor: '#eeeed2' },
             }} />
-            {pendingPromotion && (
-              <PromotionPicker
-                color={pendingPromotion.color}
-                square={pendingPromotion.to}
-                orientation={boardOrientation}
-                onSelect={completePromotion}
-              />
-            )}
-          </div>
+          </ResizableBoard>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <button type="button" title="Hoàn lui" onClick={() => restoreTimeline(timelineIndex - 1)} disabled={timelineIndex === 0 || thinking || Boolean(pendingPromotion)} className="rounded-lg bg-bg-panel-light px-4 py-2 text-lg text-white disabled:opacity-30 cursor-pointer hover:bg-border-dark">←</button>
@@ -918,7 +922,7 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
           </div>
         </div>
 
-        <aside className="rounded-xl border border-border-dark bg-bg-panel p-4 flex flex-col justify-between">
+        <aside className="flex w-full min-w-[280px] max-w-[440px] flex-1 flex-col justify-between rounded-xl border border-border-dark bg-bg-panel p-4">
           <div>
             <div className="text-xs uppercase text-gray-500 font-semibold tracking-wider">Trạng thái</div>
             <div className="mt-1 text-lg font-bold text-white flex items-center justify-between">

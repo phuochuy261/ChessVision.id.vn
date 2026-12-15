@@ -13,7 +13,7 @@ export class DeleteGameUseCase {
     }
 
     // Kiểm tra quyền sở hữu
-    if (game.userId && game.userId !== userId) {
+    if (game.userId !== userId) {
       throw new NotFoundError("Bạn không có quyền xóa ván đấu này");
     }
 

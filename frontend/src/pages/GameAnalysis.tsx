@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import ResizableBoard from '../components/chess/ResizableBoard';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
 import { ArrowLeft, Bot, Home } from 'lucide-react';
@@ -345,9 +346,9 @@ export default function GameAnalysis() {
         </div>
       </header>
 
-      <main className="grid w-full flex-1 grid-cols-1 gap-5 xl:grid-cols-12">
+      <main className="flex w-full flex-1 flex-wrap items-start justify-center gap-5">
         {/* Left: players + board + controls */}
-        <section className="xl:col-span-8 flex flex-col gap-4">
+        <section className="flex w-max min-w-0 max-w-full flex-col gap-4">
           {/* Accuracy cards — both players like Chess.com */}
           <div className="grid grid-cols-2 gap-3">
             <div className="bg-bg-panel border border-border-dark rounded-xl p-4 flex items-center gap-3">
@@ -430,8 +431,11 @@ export default function GameAnalysis() {
                 </div>
               </div>
 
-              <div className="relative w-full max-w-[680px]">
-                {(showExplanation || showBestMove) && (
+              <ResizableBoard
+                storageId="analysis"
+                reserveWidth={84}
+                reserveHeight={230}
+                overlay={<>{(showExplanation || showBestMove) && (
                   <button
                     type="button"
                     onClick={returnToGamePosition}
@@ -441,7 +445,8 @@ export default function GameAnalysis() {
                     <ArrowLeft size={16} />
                     Quay lại thế cờ
                   </button>
-                )}
+                )}</>}
+              >
                 <Chessboard
                   options={{
                     id: 'analysis-board',
@@ -472,11 +477,11 @@ export default function GameAnalysis() {
                     lightSquareStyle: { backgroundColor: '#eeeed2' },
                   }}
                 />
-              </div>
+              </ResizableBoard>
             </div>
 
             {freeMode && (
-              <div className="mx-auto mt-3 flex w-full max-w-[680px] flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs">
+              <div className="mx-auto mt-3 flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs">
                 <span className="text-sky-200">Phân tích tự do · {freeLoading ? 'Stockfish đang tính…' : stockfishOn && freeAnalysis ? `Gợi ý: ${freeAnalysis.bestMove}` : 'Stockfish đang tắt'}</span>
                 <div className="flex items-center gap-2">
                   <button type="button" onClick={() => setStockfishOn((value) => !value)} className="rounded bg-bg-panel-light px-2.5 py-1.5 font-semibold text-white cursor-pointer">
@@ -489,7 +494,7 @@ export default function GameAnalysis() {
               </div>
             )}
 
-            <div className="mx-auto w-full max-w-[680px] pl-0 sm:pl-11">
+            <div className="mx-auto w-full pl-0 sm:pl-11">
               <CapturedPiecesPanel captured={captured} />
             </div>
 
@@ -553,7 +558,7 @@ export default function GameAnalysis() {
         </section>
 
         {/* Right panel */}
-        <section className="xl:col-span-4 flex flex-col gap-4">
+        <section className="flex min-w-[300px] max-w-[520px] flex-1 flex-col gap-4">
           {/* Move classification */}
           <div key={currentMove?.id || 'start'} data-review-quality className={`ui-surface-enter rounded-xl border p-4 ${qMeta.bgClass} ${qMeta.borderClass}`}>
             <div className="text-xs text-gray-400 mb-1">Nước đi hiện tại</div>

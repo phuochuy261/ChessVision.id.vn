@@ -1,8 +1,13 @@
-import app from "./infrastructure/web/app";
+import http from "http";
+import app, { getAllowedOrigins } from "./infrastructure/web/app";
+import { attachOnlineChess } from "./infrastructure/realtime/onlineChess";
 
 const PORT = process.env.PORT || 5000;
 
-const server = app.listen(PORT, () => {
+const server = http.createServer(app);
+attachOnlineChess(server, getAllowedOrigins());
+
+server.listen(PORT, () => {
   console.log(`==================================================`);
   console.log(`🚀 Server đang chạy tại: http://localhost:${PORT}`);
   console.log(`🏥 Health check: http://localhost:${PORT}/health`);

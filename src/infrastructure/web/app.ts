@@ -8,15 +8,21 @@ import authRoutes from "./routes/authRoutes";
 
 dotenv.config();
 
+export function getAllowedOrigins(): string[] {
+  return (process.env.CLIENT_URL || "http://localhost:5173")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
 const app = express();
+// Render (and most hosts) sit behind one proxy: needed for the real client IP in rate limits.
+app.set("trust proxy", 1);
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
-        .split(",")
-        .map((value) => value.trim())
-        .filter(Boolean);
+      const allowedOrigins = getAllowedOrigins();
       if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
       return callback(new Error("Origin is not allowed by CORS"));
     },

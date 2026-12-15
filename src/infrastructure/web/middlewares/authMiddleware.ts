@@ -28,3 +28,17 @@ export function authMiddleware(req: AuthenticatedRequest, res: Response, next: N
     next(new UnauthorizedError("Token không hợp lệ hoặc đã hết hạn"));
   }
 }
+
+/**
+ * Like authMiddleware, but lets guests through: a valid token sets req.user,
+ * no token leaves req.user undefined. An invalid/expired token is still rejected
+ * so a logged-in user is never silently treated as a guest.
+ */
+export function optionalAuthMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  const header = req.headers.authorization;
+  if (!header) {
+    next();
+    return;
+  }
+  authMiddleware(req, res, next);
+}

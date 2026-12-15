@@ -151,3 +151,22 @@ model Log {
   @@index([createdAt])
   @@map("logs")
 }
+
+/// Finished real-time games between two players (saved for logged-in players' history).
+model OnlineGame {
+  id           String   @id @default(uuid())
+  whiteUserId  String?  @map("white_user_id")
+  blackUserId  String?  @map("black_user_id")
+  whiteName    String   @map("white_name")
+  blackName    String   @map("black_name")
+  timeControl  String   @map("time_control")
+  result       String
+  termination  String
+  pgn          String
+  moveCount    Int      @map("move_count")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([whiteUserId, createdAt])
+  @@index([blackUserId, createdAt])
+  @@map("online_games")
+}

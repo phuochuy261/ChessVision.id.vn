@@ -1,0 +1,170 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+
+/**
+ * Square board container with a Lichess-style resize handle (bottom-right corner).
+ *
+ * The size is kept in *device pixels* (CSS px × devicePixelRatio). Browser zoom
+ * (Ctrl + / Ctrl −) changes devicePixelRatio, so dividing by it again keeps the
+ * board the same physical size on screen while the rest of the page zooms.
+ * A size chosen by dragging is remembered per board (localStorage).
+ * Double-click the handle (or press Home) to go back to the automatic size.
+ */
+
+const MIN_CSS = 200;
+const STEP_CSS = 16;
+
+const dpr = () => (typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1);
+
+function readStored(key: string): number | null {
+  try {
+    const value = Number(localStorage.getItem(key));
+    return Number.isFinite(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+interface ResizableBoardProps {
+  /** Remembers the size: boards with the same id share it. */
+  storageId: string;
+  children: ReactNode;
+  /** Upper bound for the automatic size, in CSS px. */
+  defaultMax?: number;
+  /** Horizontal space next to the board inside the same row (e.g. an eval bar). */
+  reserveWidth?: number;
+  /** Vertical space to keep free below/above the board (controls, header). */
+  reserveHeight?: number;
+  className?: string;
+  /** Rendered over the board, outside the scaled area (e.g. promotion picker). */
+  overlay?: ReactNode;
+}
+
+export default function ResizableBoard({
+  storageId,
+  children,
+  defaultMax = 640,
+  reserveWidth = 0,
+  reserveHeight = 190,
+  className = '',
+  overlay,
+}: ResizableBoardProps) {
+  const storageKey = `board-size:${storageId}`;
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const [userDevicePx, setUserDevicePx] = useState<number | null>(() => readStored(storageKey));
+  const [autoDevicePx, setAutoDevicePx] = useState<number | null>(null);
+  const [ratio, setRatio] = useState(dpr);
+  const drag = useRef<{ startX: number; startY: number; startCss: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  /** Width of the page's content area (closest <main>), so the board never overflows it. */
+  const availableWidth = useCallback(() => {
+    const main = wrapperRef.current?.closest('main');
+    if (!main) return window.innerWidth - 32;
+    const style = getComputedStyle(main);
+    return main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  }, []);
+
+  const maxCss = useCallback(() => {
+    const width = availableWidth() - reserveWidth;
+    const height = window.innerHeight - 64 - 16;
+    return Math.max(MIN_CSS, Math.min(width, Math.max(height, 480)));
+  }, [availableWidth, reserveWidth]);
+
+  const computeAuto = useCallback(() => {
+    const css = Math.min(defaultMax, availableWidth() - reserveWidth, window.innerHeight - 64 - reserveHeight);
+    return Math.max(MIN_CSS, Math.floor(css)) * dpr();
+  }, [availableWidth, defaultMax, reserveWidth, reserveHeight]);
+
+  useLayoutEffect(() => {
+    setAutoDevicePx(computeAuto());
+  }, [computeAuto]);
+
+  useEffect(() => {
+    const onResize = () => {
+      const next = dpr();
+      setRatio((previous) => {
+        // Same ratio = the window itself changed size: refresh the automatic size.
+        // A new ratio = browser zoom: keep the device-pixel size (that is the point).
+        if (Math.abs(previous - next) < 0.001) setAutoDevicePx(computeAuto());
+        return next;
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [computeAuto]);
+
+  const devicePx = userDevicePx ?? autoDevicePx ?? computeAuto();
+  const cssSize = Math.round(Math.max(MIN_CSS, Math.min(maxCss(), devicePx / ratio)));
+
+  const commit = (css: number) => {
+    const clamped = Math.round(Math.max(MIN_CSS, Math.min(maxCss(), css)));
+    const device = clamped * dpr();
+    setUserDevicePx(device);
+    try { localStorage.setItem(storageKey, String(device)); } catch { /* storage full or blocked */ }
+  };
+
+  const reset = () => {
+    setUserDevicePx(null);
+    try { localStorage.removeItem(storageKey); } catch { /* ignore */ }
+    setAutoDevicePx(computeAuto());
+  };
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { startX: event.clientX, startY: event.clientY, startCss: cssSize };
+    setDragging(true);
+  };
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    const dx = event.clientX - drag.current.startX;
+    const dy = event.clientY - drag.current.startY;
+    commit(drag.current.startCss + (Math.abs(dx) > Math.abs(dy) ? dx : dy));
+  };
+  const endDrag = () => {
+    drag.current = null;
+    setDragging(false);
+  };
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); commit(cssSize + STEP_CSS); }
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); commit(cssSize - STEP_CSS); }
+    if (event.key === 'Home') { event.preventDefault(); reset(); }
+  };
+
+  return (
+    <div
+      ref={wrapperRef}
+      className={`relative shrink-0 select-none ${dragging ? 'cursor-nwse-resize' : ''} ${className}`}
+      style={{ width: cssSize, height: cssSize }}
+      data-board-size={cssSize}
+    >
+      <div className="h-full w-full overflow-hidden rounded-lg shadow-2xl [&_*]:touch-none">{children}</div>
+      {overlay}
+      <div
+        role="slider"
+        tabIndex={0}
+        aria-label="Kéo để đổi kích thước bàn cờ"
+        aria-valuemin={MIN_CSS}
+        aria-valuemax={Math.round(maxCss())}
+        aria-valuenow={cssSize}
+        title="Kéo để phóng to / thu nhỏ bàn cờ · nhấp đúp để về mặc định"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onDoubleClick={reset}
+        onKeyDown={onKeyDown}
+        className={`group absolute -bottom-1 -right-1 z-30 grid h-6 w-6 cursor-nwse-resize place-items-center rounded-br-lg outline-none transition focus-visible:ring-2 focus-visible:ring-[#7FA650] ${dragging ? 'opacity-100' : 'opacity-60 hover:opacity-100'}`}
+      >
+        <svg viewBox="0 0 12 12" className="h-3.5 w-3.5 text-white drop-shadow-[0_1px_1px_rgba(0,0,0,.8)]" aria-hidden>
+          <path d="M11 3 3 11M11 7 7 11M11 11h0" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      </div>
+      {dragging && (
+        <div className="pointer-events-none absolute left-1/2 top-2 z-30 -translate-x-1/2 rounded-md bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-white">
+          {cssSize}px
+        </div>
+      )}
+    </div>
+  );
+}

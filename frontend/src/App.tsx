@@ -8,6 +8,8 @@ import ResetPassword from './pages/ResetPassword';
 import Dashboard from './pages/Dashboard';
 import GameAnalysis from './pages/GameAnalysis';
 import PlayChess from './pages/PlayChess';
+import OnlineLobby from './pages/OnlineLobby';
+import OnlineGame from './pages/OnlineGame';
 import AppShell from './components/layout/AppShell';
 import SettingsPage from './pages/Settings';
 import { ThemeProvider } from './context/ThemeContext';
@@ -25,7 +27,7 @@ function App() {
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route
             path="/settings"
-            element={<ProtectedRoute><AppShell><SettingsPage /></AppShell></ProtectedRoute>}
+            element={<ProtectedRoute accountOnly><AppShell><SettingsPage /></AppShell></ProtectedRoute>}
           />
           <Route
             path="/dashboard"
@@ -59,6 +61,9 @@ function App() {
               </ProtectedRoute>
             }
           />
+          <Route path="/online" element={<ProtectedRoute><AppShell><OnlineLobby /></AppShell></ProtectedRoute>} />
+          <Route path="/online/invite/:code" element={<ProtectedRoute><AppShell><OnlineLobby /></AppShell></ProtectedRoute>} />
+          <Route path="/online/game/:gameId" element={<ProtectedRoute><AppShell><OnlineGame /></AppShell></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
       </Router>
