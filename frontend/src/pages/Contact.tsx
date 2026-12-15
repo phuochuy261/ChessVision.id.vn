@@ -1,4 +1,5 @@
 import { Copy, Mail } from 'lucide-react';
+import { usePageMeta } from '../lib/seo';
 import { useState } from 'react';
 
 export const AUTHOR = {
@@ -17,6 +18,7 @@ export function FacebookIcon({ size = 18 }: { size?: number }) {
 }
 
 export default function Contact() {
+  usePageMeta('Liên hệ', 'Liên hệ tác giả ChessVision để góp ý, báo lỗi hoặc hợp tác.', '/contact');
   const [copied, setCopied] = useState(false);
   const copyEmail = async () => {
     try { await navigator.clipboard.writeText(AUTHOR.email); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { /* clipboard blocked */ }

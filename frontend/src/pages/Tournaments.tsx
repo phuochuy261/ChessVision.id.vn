@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePageMeta } from '../lib/seo';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { Clock, Crown, Lock, Plus, Trophy, Users, X } from 'lucide-react';
@@ -16,6 +17,7 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 export default function Tournaments() {
+  usePageMeta('Đấu giải cờ vua online', 'Tạo và tham gia giải cờ vua online miễn phí: hệ Thụy Sĩ, vòng tròn, Arena. Đặt mật khẩu cho giải, bảng xếp hạng trực tiếp với hệ số phụ Buchholz, Sonneborn-Berger.', '/tournaments');
   const navigate = useNavigate();
   const { socket, connected } = useOnline();
   const [list, setList] = useState<TournamentSummary[]>([]);

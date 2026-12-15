@@ -16,6 +16,7 @@ import Contact from './pages/Contact';
 import Tournaments from './pages/Tournaments';
 import TournamentDetail from './pages/TournamentDetail';
 import Profile from './pages/Profile';
+import Landing from './pages/Landing';
 import { ThemeProvider } from './context/ThemeContext';
 import { EngineProvider } from './context/EngineContext';
 
@@ -24,14 +25,14 @@ function App() {
     <ThemeProvider><EngineProvider><AuthProvider>
       <Router>
         <Routes>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route
             path="/contact"
-            element={<ProtectedRoute><AppShell><Contact /></AppShell></ProtectedRoute>}
+            element={<ProtectedRoute publicPage><AppShell><Contact /></AppShell></ProtectedRoute>}
           />
           <Route
             path="/settings"
@@ -73,8 +74,8 @@ function App() {
           <Route path="/online/setup" element={<ProtectedRoute><AppShell><PlayChess onlineSetup /></AppShell></ProtectedRoute>} />
           <Route path="/online/invite/:code" element={<ProtectedRoute><AppShell><OnlineLobby /></AppShell></ProtectedRoute>} />
           <Route path="/online/game/:gameId" element={<ProtectedRoute><AppShell><OnlineGame /></AppShell></ProtectedRoute>} />
-          <Route path="/tournaments" element={<ProtectedRoute><AppShell><Tournaments /></AppShell></ProtectedRoute>} />
-          <Route path="/tournaments/:id" element={<ProtectedRoute><AppShell><TournamentDetail /></AppShell></ProtectedRoute>} />
+          <Route path="/tournaments" element={<ProtectedRoute publicPage><AppShell><Tournaments /></AppShell></ProtectedRoute>} />
+          <Route path="/tournaments/:id" element={<ProtectedRoute publicPage><AppShell><TournamentDetail /></AppShell></ProtectedRoute>} />
           <Route path="/profile/:id" element={<ProtectedRoute><AppShell><Profile /></AppShell></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>

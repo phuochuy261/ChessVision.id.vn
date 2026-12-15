@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { usePageMeta } from '../lib/seo';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Clock, Crown, Info, Lock, Pause, Play, Settings2, Swords, Trophy, Users, Wifi } from 'lucide-react';
 import { Button } from '../components/ui/Button';
@@ -16,6 +17,7 @@ export default function TournamentDetail() {
   const navigate = useNavigate();
   const { socket, connected } = useOnline();
   const [t, setT] = useState<Detail | null>(null);
+  usePageMeta(t ? `${t.name} · Giải cờ vua` : null, t ? `Giải cờ vua "${t.name}" trên ChessVision: bảng xếp hạng, các ván đấu và kết quả từng vòng.` : undefined);
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [locked, setLocked] = useState<{ name: string; creatorName: string } | null>(null);
   const [password, setPassword] = useState('');

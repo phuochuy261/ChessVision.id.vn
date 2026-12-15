@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { usePageMeta } from '../lib/seo';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Check, Copy, Dices, Globe, LayoutGrid, Link2, Loader2, Pencil, Settings2, Shuffle, Swords, Users, X, Zap } from 'lucide-react';
 import { Chessboard } from 'react-chessboard';
@@ -35,6 +36,7 @@ function MiniBoard({ fen, orientation = 'white', size = 'w-36' }: { fen: string;
 }
 
 export default function OnlineLobby() {
+  usePageMeta('Chơi cờ vua online', 'Ghép trận cờ vua online nhanh hoặc ngẫu nhiên, mời bạn bè bằng link, chơi Chess960 hoặc thế cờ chấp quân.', '/online');
   const navigate = useNavigate();
   const location = useLocation();
   const { code: inviteCode } = useParams();

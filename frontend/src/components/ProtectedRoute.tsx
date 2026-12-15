@@ -1,8 +1,11 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
-/** Lets in logged-in users and guests. `accountOnly` pages (settings) need a real account. */
-export default function ProtectedRoute({ children, accountOnly = false }: { children: React.ReactNode; accountOnly?: boolean }) {
+/**
+ * Lets in logged-in users and guests. `accountOnly` pages (settings) need a real account.
+ * `publicPage` pages (tournaments, contact) are open to everyone, search engines included.
+ */
+export default function ProtectedRoute({ children, accountOnly = false, publicPage = false }: { children: React.ReactNode; accountOnly?: boolean; publicPage?: boolean }) {
   const { user, loading, isGuest } = useAuth();
   const location = useLocation();
 
@@ -14,7 +17,7 @@ export default function ProtectedRoute({ children, accountOnly = false }: { chil
     );
   }
 
-  if (!user && !(isGuest && !accountOnly)) {
+  if (!user && !publicPage && !(isGuest && !accountOnly)) {
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   }
 
