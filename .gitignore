@@ -43,3 +43,6 @@ models/*
 !models/README.md
 prisma/*.db
 *.log
+
+# Exported ONNX model (upload to Hugging Face instead)
+*.onnx

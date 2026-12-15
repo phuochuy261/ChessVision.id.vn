@@ -4,19 +4,10 @@ import json
 import base64
 import io
 import os
-import torch
 import cv2
 import numpy as np
-from PIL import Image
-import torchvision.transforms as transforms
-from torchvision.models import resnet18
 
 cv2.setNumThreads(1)
-torch.set_num_threads(1)
-try:
-    torch.set_num_interop_threads(1)
-except RuntimeError:
-    pass
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
@@ -24,7 +15,7 @@ if PROJECT_ROOT not in sys.path:
 from chess_recognition.pipeline import recognize_chessboard
 
 # -------------------------------------------------------------
-# Chỉ dùng 1 model ResNet-18: best_model.pth (13 classes)
+# Chỉ dùng 1 model ResNet-18 (13 classes): best_model.onnx (ưu tiên) hoặc best_model.pth
 # -------------------------------------------------------------
 CLASS_TO_FEN = {
     "bishop_b": "b",
@@ -79,51 +70,28 @@ def _square_alignment_variants(image):
         variants.append((f"cropped_outset_{fraction:.3f}", padded))
     return variants
 
-_MODEL_CACHE = {}
+def resolve_model_path(base_dir="."):
+    """Find the model: CHESS_MODEL_PATH (relative to project root), then models/, then root.
 
-TRANSFORM = transforms.Compose(
-    [
-        transforms.Resize((50, 50)),
-        transforms.ToTensor(),
-        transforms.Normalize(
-            mean=[0.485, 0.456, 0.406],
-            std=[0.229, 0.224, 0.225],
-        ),
+    best_model.onnx (ONNX Runtime, no PyTorch) is preferred over best_model.pth.
+    """
+    configured = os.environ.get("CHESS_MODEL_PATH", "").strip()
+    candidates = []
+    if configured:
+        candidates.append(configured if os.path.isabs(configured) else os.path.join(base_dir, configured))
+    candidates += [
+        os.path.join(base_dir, "models", "best_model.onnx"),
+        os.path.join(base_dir, "models", "best_model.pth"),
+        os.path.join(base_dir, "best_model.onnx"),
+        os.path.join(base_dir, "best_model.pth"),
     ]
-)
-
-
-def load_model(base_dir="."):
-    model_path = os.environ.get("CHESS_MODEL_PATH", os.path.join(base_dir, "best_model.pth"))
-    if model_path in _MODEL_CACHE:
-        return _MODEL_CACHE[model_path]
-
-    checkpoint = torch.load(model_path, map_location="cpu", weights_only=True, mmap=True)
-    if not isinstance(checkpoint, dict):
-        raise ValueError("Checkpoint best_model.pth is not a dictionary")
-    if checkpoint.get("architecture") != "resnet18":
-        raise ValueError("best_model.pth is not a ResNet-18 checkpoint")
-
-    class_to_idx = checkpoint.get("class_to_idx")
-    if not isinstance(class_to_idx, dict) or set(class_to_idx) != set(CLASS_TO_FEN):
-        raise ValueError("Checkpoint class_to_idx does not match the 13 chess classes")
-    class_labels = [
-        name for name, _index in sorted(class_to_idx.items(), key=lambda item: item[1])
-    ]
-    if sorted(class_to_idx.values()) != list(range(len(CLASS_TO_FEN))):
-        raise ValueError("Checkpoint class indices must be contiguous from 0 to 12")
-
-    state_dict = checkpoint.get("model_state_dict") or checkpoint.get("state_dict")
-    if not isinstance(state_dict, dict):
-        raise ValueError("Checkpoint does not contain model weights")
-
-    model = resnet18(weights=None)
-    model.fc = torch.nn.Linear(model.fc.in_features, len(class_labels))
-    model.load_state_dict(state_dict)
-    model.eval()
-    loaded = (model, class_labels)
-    _MODEL_CACHE[model_path] = loaded
-    return loaded
+    for candidate in candidates:
+        if os.path.isfile(candidate):
+            return candidate
+    raise FileNotFoundError(
+        "Không tìm thấy file mô hình (best_model.onnx hoặc best_model.pth). Đã tìm: " + ", ".join(candidates)
+        + ". Hãy đặt file vào thư mục models/ hoặc cấu hình CHESS_MODEL_PATH / MODEL_URL."
+    )
 
 
 def grid_to_fen(grid):
@@ -244,7 +212,7 @@ def predict_board(image_bytes, base_dir=".", orientation="white", input_mode="au
     if input_mode not in {"cropped", "screenshot"}:
         if input_mode != "auto":
             raise ValueError("input_mode must be auto, cropped or screenshot")
-    checkpoint = os.environ.get("CHESS_MODEL_PATH", os.path.join(base_dir, "best_model.pth"))
+    checkpoint = resolve_model_path(base_dir)
     if input_mode == "auto":
         height, width = image.shape[:2]
         near_square = 0.88 <= width / height <= 1.12
@@ -303,30 +271,72 @@ def predict_board_fen(image_bytes, base_dir=".", orientation="white"):
     return predict_board(image_bytes, base_dir, orientation)["fen"]
 
 
+def _decode_image_payload(raw):
+    raw = (raw or "").strip()
+    if raw.startswith("data:image"):
+        raw = raw.split(",", 1)[1]
+    return base64.b64decode(raw)
+
+
+def serve(base_dir):
+    """Persistent worker: one JSON request per stdin line, one JSON reply per stdout line.
+
+    Request:  {"id": "...", "imageBase64": "...", "orientation": "auto"}
+    Reply:    {"id": "...", "status": "success", ...result} or {"id": ..., "status": "error", "message": ...}
+    The model is loaded once at startup, so each request only pays for recognition.
+    """
+    protocol = sys.stdout
+    sys.stdout = sys.stderr  # stray prints from libraries must not corrupt the protocol
+
+    def reply(payload):
+        protocol.write(json.dumps(payload) + "\n")
+        protocol.flush()
+
+    try:
+        from chess_recognition.tile_classifier import load_classifier
+        load_classifier(resolve_model_path(base_dir))
+        reply({"id": None, "status": "ready"})
+    except Exception as exc:
+        reply({"id": None, "status": "fatal", "message": str(exc)})
+        return 1
+
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        request_id = None
+        try:
+            request = json.loads(line)
+            request_id = request.get("id")
+            orientation = str(request.get("orientation") or "auto")
+            if orientation not in {"white", "black", "auto"}:
+                raise ValueError("orientation must be 'white', 'black', or 'auto'")
+            result = predict_board(_decode_image_payload(request.get("imageBase64")), base_dir=base_dir,
+                                   orientation=orientation, input_mode=str(request.get("inputMode") or "auto"))
+            reply({"id": request_id, "status": "success", **result})
+        except Exception as exc:
+            reply({"id": request_id, "status": "error", "message": str(exc)})
+    return 0
+
+
 if __name__ == "__main__":
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if "--serve" in sys.argv[1:]:
+        sys.exit(serve(base_dir))
     try:
         parser = argparse.ArgumentParser(description="Predict a chess position from a board image")
         parser.add_argument("image", nargs="?", help="Image path or base64 data; stdin if omitted")
         parser.add_argument("--orientation", choices=("white", "black", "auto"), default="auto")
         parser.add_argument("--input-mode", choices=("auto", "cropped", "screenshot"), default="auto")
+        parser.add_argument("--serve", action="store_true", help="Run as a persistent JSON-lines worker")
         args = parser.parse_args()
 
-        if args.image:
-            input_arg = args.image
-            if input_arg.startswith("data:image"):
-                input_arg = input_arg.split(",", 1)[1]
-            if os.path.exists(input_arg):
-                with open(input_arg, "rb") as f:
-                    img_bytes = f.read()
-            else:
-                img_bytes = base64.b64decode(input_arg)
+        if args.image and os.path.exists(args.image):
+            with open(args.image, "rb") as f:
+                img_bytes = f.read()
         else:
-            raw_input = sys.stdin.read().strip()
-            if raw_input.startswith("data:image"):
-                raw_input = raw_input.split(",", 1)[1]
-            img_bytes = base64.b64decode(raw_input)
+            img_bytes = _decode_image_payload(args.image if args.image else sys.stdin.read())
 
-        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         result = predict_board(img_bytes, base_dir=base_dir, orientation=args.orientation, input_mode=args.input_mode)
         print(json.dumps({"status": "success", **result}))
     except Exception as e:

@@ -1,0 +1,6 @@
+# Only needed on your own machine to convert best_model.pth -> best_model.onnx
+# (python scripts/export_onnx.py). Production does not install these.
+-r requirements.txt
+torch==2.7.1
+torchvision==0.22.1
+onnx

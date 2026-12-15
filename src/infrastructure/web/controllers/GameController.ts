@@ -1,5 +1,3 @@
-import { spawn } from "child_process";
-import path from "path";
 import { Response, NextFunction } from "express";
 import { PrismaGameRepository } from "../../database/repositories/PrismaGameRepository";
 import { PrismaAnalysisRepository } from "../../database/repositories/PrismaAnalysisRepository";
@@ -13,6 +11,7 @@ import { BadRequestError, UnauthorizedError } from "../../../domain/errors/AppEr
 import { StockfishEngine, uciToSan } from "../../chess/stockfishEngine";
 import { Chess } from "chess.js";
 import { prisma } from "../../database/prisma";
+import { recognitionWorker, RecognitionError } from "../../recognition/recognitionWorker";
 
 const gameRepository = new PrismaGameRepository();
 const analysisRepository = new PrismaAnalysisRepository();
@@ -192,75 +191,42 @@ export class GameController {
         throw new BadRequestError("orientation must be 'white', 'black', or 'auto'");
       }
 
-      const scriptPath = path.resolve(process.cwd(), "scripts", "predict_fen.py");
-      
-      const pythonPath = process.env.PYTHON_PATH || "python3";
-      const child = spawn(pythonPath, [scriptPath, "--orientation", orientation], {
-        cwd: process.cwd(),
-        env: { ...process.env, OMP_NUM_THREADS: "1", MKL_NUM_THREADS: "1", OPENBLAS_NUM_THREADS: "1" },
-      });
-
-      let stdoutData = "";
-      let stderrData = "";
-
-      child.stdout.on("data", (data) => {
-        stdoutData += data.toString();
-      });
-
-      child.stderr.on("data", (data) => {
-        stderrData += data.toString();
-      });
-
-      child.stdin.write(imageBase64);
-      child.stdin.end();
-
-      child.on("close", async (code) => {
-        if (code !== 0) {
-          if (stdoutData.trim()) {
-            try {
-              const pythonResult = JSON.parse(stdoutData.trim());
-              if (pythonResult?.message) stderrData = String(pythonResult.message);
-            } catch {
-              // Keep stderr or the resource fallback below.
-            }
-          }
-          if (!stderrData.trim()) {
-            stderrData = "Tiến trình nhận diện bị dừng do máy chủ thiếu bộ nhớ hoặc tài nguyên. Ảnh đã được tối ưu; vui lòng thử lại sau khi Render khởi động xong.";
-          }
-          return next(new BadRequestError(`Không thể nhận diện hình ảnh: ${stderrData || "Lỗi mô hình PyTorch"}`));
+      let result: Record<string, any>;
+      try {
+        result = await recognitionWorker.recognize(imageBase64, orientation);
+      } catch (err) {
+        if (err instanceof RecognitionError && err.kind === "recognition") {
+          throw new BadRequestError(`Nhận diện thất bại: ${err.message}`);
         }
-        try {
-          const result = JSON.parse(stdoutData.trim());
-          if (result.status === "error") {
-            return next(new BadRequestError(`Nhận diện thất bại: ${result.message}`));
-          }
-          const recognizedPosition = await prisma.recognizedPosition.create({
-            data: { userId, fen: String(result.fen) },
-          });
-          res.status(200).json({
-            status: "success",
-            message: "Nhận diện vị trí bàn cờ từ ảnh thành công",
-            data: {
-              fen: result.fen,
-              recognizedPosition,
-              debug: {
-                orientationInput: result.orientation_input,
-                orientation: result.orientation,
-                orientationScores: result.orientation_scores,
-                orientationConfidence: result.orientation_confidence,
-                orientationAmbiguous: result.orientation_ambiguous,
-                rawPredictionGrid: result.raw_prediction_grid,
-                normalizedGrid: result.normalized_grid,
-                finalFen: result.fen,
-                boardDetectionConfidence: result.board_detection_confidence,
-                predictions: result.predictions,
-                warnings: result.warnings,
-              },
-            },
-          });
-        } catch (e) {
-          next(new BadRequestError("Kết quả nhận diện không đúng định dạng"));
-        }
+        throw new BadRequestError(`Không thể nhận diện hình ảnh: ${err instanceof Error ? err.message : "Lỗi mô hình nhận diện"}`);
+      }
+      if (!result?.fen) {
+        throw new BadRequestError("Kết quả nhận diện không đúng định dạng");
+      }
+
+      const recognizedPosition = await prisma.recognizedPosition.create({
+        data: { userId, fen: String(result.fen) },
+      });
+      res.status(200).json({
+        status: "success",
+        message: "Nhận diện vị trí bàn cờ từ ảnh thành công",
+        data: {
+          fen: result.fen,
+          recognizedPosition,
+          debug: {
+            orientationInput: result.orientation_input,
+            orientation: result.orientation,
+            orientationScores: result.orientation_scores,
+            orientationConfidence: result.orientation_confidence,
+            orientationAmbiguous: result.orientation_ambiguous,
+            rawPredictionGrid: result.raw_prediction_grid,
+            normalizedGrid: result.normalized_grid,
+            finalFen: result.fen,
+            boardDetectionConfidence: result.board_detection_confidence,
+            predictions: result.predictions,
+            warnings: result.warnings,
+          },
+        },
       });
     } catch (err) {
       next(err);

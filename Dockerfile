@@ -3,7 +3,7 @@ FROM node:22-bookworm-slim
 ENV NODE_ENV=production \
     PYTHONUNBUFFERED=1 \
     PYTHON_PATH=/opt/venv/bin/python \
-    CHESS_MODEL_PATH=/opt/models/best_model.pth
+    CHESS_MODEL_PATH=/opt/models/best_model.onnx
 
 WORKDIR /app
 
@@ -14,7 +14,7 @@ RUN apt-get update \
 
 COPY requirements.txt ./
 RUN /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
-    && /opt/venv/bin/pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+    && /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
 
 COPY package.json package-lock.json tsconfig.json ./
 COPY prisma ./prisma
