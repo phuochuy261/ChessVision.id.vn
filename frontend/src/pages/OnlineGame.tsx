@@ -430,7 +430,15 @@ function PlayerBar({ seat, color, ms, active, isMe }: { seat: OnlineSeat; color:
             <span className="truncate">{seat.name}</span>
             {isMe && <span className="text-xs font-normal text-[#888]">(bạn)</span>}
           </div>
-          <div className="text-[11px] text-[#777]">{seat.isGuest ? 'Khách' : 'Thành viên'}</div>
+          <div className="flex items-center gap-1.5 text-[11px] text-[#777]">
+            {seat.isGuest ? 'Khách' : 'Thành viên'}
+            {seat.connected && seat.pingMs != null && (
+              <span title="Độ trễ mạng tới máy chủ. Thời gian nước đi nằm trên đường truyền được bù lại vào đồng hồ (tối đa 0,5 giây mỗi nước)." className={`inline-flex items-center gap-0.5 ${seat.pingMs < 250 ? 'text-[#8fad70]' : seat.pingMs < 600 ? 'text-amber-300' : 'text-[#ef8d89]'}`}>
+                <span className="inline-flex items-end gap-px" aria-hidden>{[0, 1, 2].map((bar) => <span key={bar} className={`w-[3px] rounded-sm ${bar === 0 ? 'h-1.5' : bar === 1 ? 'h-2' : 'h-2.5'} ${(seat.pingMs! < 250 ? 3 : seat.pingMs! < 600 ? 2 : 1) > bar ? 'bg-current' : 'bg-current opacity-25'}`} />)}</span>
+                {seat.pingMs} ms
+              </span>
+            )}
+          </div>
         </div>
       </div>
       <div

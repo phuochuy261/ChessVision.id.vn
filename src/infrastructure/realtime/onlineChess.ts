@@ -51,6 +51,7 @@ interface LiveGame {
   createdAt: number;
   endedAt: number | null;
   tournament: TournamentRef | null;
+  lagQuota: Record<Color, number>;
 }
 
 interface Seek {
@@ -69,6 +70,30 @@ interface Challenge {
 }
 
 const FIRST_MOVE_MS = 30_000;
+
+/*
+ * Lag compensation (like Lichess): the time a move spends on the network is
+ * not charged to the player's clock. The server measures each connection's
+ * round trip; per move it gives back up to half of it (max LAG_MAX_PER_MOVE_MS),
+ * paid from a quota that refills a little every move so it cannot be abused.
+ * The same allowance delays flagging a player whose move may still be on its way.
+ */
+const LAG_MAX_PER_MOVE_MS = 500;
+const LAG_QUOTA_START_MS = 1000;
+const LAG_QUOTA_GAIN_MS = 150;
+const LAG_QUOTA_MAX_MS = 2000;
+const PING_INTERVAL_MS = 4000;
+const socketRtt = new Map<string, number>(); // socket id -> smoothed round trip (ms)
+
+/** Estimated one-way delay of a seat's best connection (0 when unknown). */
+function seatLag(seat: { sockets: Set<string> }): number {
+  let best: number | null = null;
+  for (const id of seat.sockets) {
+    const rtt = socketRtt.get(id);
+    if (rtt !== undefined) best = best === null ? rtt : Math.min(best, rtt);
+  }
+  return best === null ? 0 : Math.round(best / 2);
+}
 const RECONNECT_GRACE_MS = 60_000;
 const ENDED_GAME_TTL_MS = 30 * 60_000;
 const CHALLENGE_TTL_MS = 30 * 60_000;
@@ -125,7 +150,7 @@ function remaining(game: LiveGame, color: Color, now = Date.now()): number {
 
 function snapshot(game: LiveGame) {
   const now = Date.now();
-  const seat = (s: Seat) => ({ name: s.name, isGuest: !s.userId, connected: s.sockets.size > 0 });
+  const seat = (s: Seat) => ({ name: s.name, isGuest: !s.userId, connected: s.sockets.size > 0, pingMs: s.sockets.size ? seatLag(s) * 2 || null : null });
   return {
     id: game.id,
     fen: game.chess.fen(),
@@ -196,9 +221,10 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       }, wait + 50);
       return;
     }
+    const grace = lagAllowance(game, turn, seatLag(seatOf(game, turn)));
     game.timer = setTimeout(() => {
       if (game.status !== "playing" || game.chess.turn() !== turn) return;
-      if (remaining(game, turn) > 0) return scheduleTimer(game);
+      if (remaining(game, turn) + lagAllowance(game, turn, seatLag(seatOf(game, turn))) > 0) return scheduleTimer(game);
       game.clocks[turn] = 0;
       const winner = other(turn);
       if (!hasMatingMaterial(game.chess, winner)) {
@@ -206,8 +232,12 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       } else {
         void endGame(game, winner === "w" ? "1-0" : "0-1", `${turn === "w" ? "Trắng" : "Đen"} hết giờ`);
       }
-    }, remaining(game, turn) + 50);
+    }, remaining(game, turn) + grace + 50);
   };
+
+  /** How much network delay we may forgive this player right now. */
+  const lagAllowance = (game: LiveGame, color: Color, lagMs: number) =>
+    Math.max(0, Math.min(lagMs, game.lagQuota[color], LAG_MAX_PER_MOVE_MS));
 
   async function endGame(game: LiveGame, result: LiveGame["result"], termination: string) {
     if (game.status === "ended") return;
@@ -302,6 +332,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       createdAt: Date.now(),
       endedAt: null,
       tournament,
+      lagQuota: { w: LAG_QUOTA_START_MS, b: LAG_QUOTA_START_MS },
     };
     games.set(id, game);
     for (const side of [whiteSide, blackSide]) {
@@ -359,6 +390,20 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     const identity = await identify(socket);
     socket.data.identity = identity;
     attachTournamentSocket(socket, identity);
+
+    // Round-trip measurement for lag compensation (clients ack "net:ping").
+    const ping = () => {
+      const sentAt = Date.now();
+      socket.timeout(PING_INTERVAL_MS).emit("net:ping", sentAt, (err: unknown) => {
+        if (err) return;
+        const rtt = Math.min(5000, Date.now() - sentAt);
+        const previous = socketRtt.get(socket.id);
+        socketRtt.set(socket.id, previous === undefined ? rtt : Math.round(previous * 0.7 + rtt * 0.3));
+      });
+    };
+    ping();
+    const pingTimer = setInterval(ping, PING_INTERVAL_MS);
+    socket.on("disconnect", () => { clearInterval(pingTimer); socketRtt.delete(socket.id); });
     socket.emit("me", { id: identity.id, name: identity.name, isGuest: !identity.userId, activeGameId: activeGameByPlayer.get(identity.id) || null });
     emitLobbyStats();
 
@@ -465,7 +510,8 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
 
       const now = Date.now();
       const running = clocksRunning(game);
-      if (running && remaining(game, color, now) <= 0) {
+      const lag = running ? lagAllowance(game, color, Math.round((socketRtt.get(socket.id) ?? 0) / 2)) : 0;
+      if (running && remaining(game, color, now) + lag <= 0) {
         scheduleTimer(game);
         return reply(ack, { ok: false, error: "Hết giờ" });
       }
@@ -478,7 +524,10 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       if (!move) return reply(ack, { ok: false, error: "Nước đi không hợp lệ", state: snapshot(game) });
 
       if (running) {
-        game.clocks[color] = game.clocks[color] - (now - game.turnStartedAt) + game.timeControl.increment * 1000;
+        const elapsed = now - game.turnStartedAt;
+        const compensation = Math.min(lag, elapsed);
+        game.lagQuota[color] = Math.min(LAG_QUOTA_MAX_MS, game.lagQuota[color] - compensation + LAG_QUOTA_GAIN_MS);
+        game.clocks[color] = Math.max(0, game.clocks[color] - (elapsed - compensation)) + game.timeControl.increment * 1000;
       }
       game.turnStartedAt = now;
       game.lastMove = { from: move.from, to: move.to };

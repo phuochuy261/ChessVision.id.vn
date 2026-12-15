@@ -14,6 +14,8 @@ export interface OnlineSeat {
   name: string;
   isGuest: boolean;
   connected: boolean;
+  /** Round trip to the server in ms (null when unknown). */
+  pingMs?: number | null;
 }
 
 export interface OnlineState {
@@ -95,6 +97,8 @@ export function getSocket(): Socket {
   meListeners.forEach((listener) => listener(null));
   socketAuthKey = key;
   socket = io(API_BASE_URL, { auth, transports: ['websocket', 'polling'], reconnectionDelayMax: 4000 });
+  // The server measures our round trip to forgive network delay on the clock.
+  socket.on('net:ping', (_sentAt: number, ack?: () => void) => { if (typeof ack === 'function') ack(); });
   socket.on('me', (me: Me) => {
     currentMe = me;
     meListeners.forEach((listener) => listener(me));
