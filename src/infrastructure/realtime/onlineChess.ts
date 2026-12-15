@@ -1,8 +1,9 @@
 import type { Server as HttpServer } from "http";
 import crypto from "crypto";
 import { Server, Socket } from "socket.io";
-import { Chess, Square } from "chess.js";
+import { Chess } from "chess.js";
 import { verifyToken } from "../auth/jwt";
+import { Chess960Game, chess960StartFen } from "../chess/chess960";
 import { prisma } from "../database/prisma";
 import { attachTournamentSocket, initTournaments, onTournamentGameEnd, tournamentBlocking, type TournamentRef } from "./tournaments";
 
@@ -34,11 +35,38 @@ interface Seat extends Identity {
   disconnectTimer: NodeJS.Timeout | null;
 }
 
+type Variant = "standard" | "chess960" | "custom";
+
+/** What a live game needs from its rules engine (chess.js, or Chess960Game for 960). */
+interface Board {
+  fen(): string;
+  history(): string[];
+  turn(): Color;
+  inCheck(): boolean;
+  board(): ({ type: string; color: Color } | null)[][];
+  move(move: { from: string; to: string; promotion?: string }): { from: string; to: string } | null;
+  isCheckmate(): boolean;
+  isStalemate(): boolean;
+  isInsufficientMaterial(): boolean;
+  isThreefoldRepetition(): boolean;
+  isDrawByFiftyMoves(): boolean;
+  setHeader(key: string, value: string): unknown;
+  pgn(): string;
+}
+
+interface GameSetup {
+  variant: Variant;
+  /** Start position (custom and 960); null = standard start. */
+  fen: string | null;
+}
+
 interface LiveGame {
   id: string;
   white: Seat;
   black: Seat;
-  chess: Chess;
+  chess: Board;
+  variant: Variant;
+  startFen: string;
   timeControl: TimeControl;
   clocks: Record<Color, number>; // remaining ms at turn start
   turnStartedAt: number;
@@ -58,7 +86,10 @@ interface Seek {
   identity: Identity;
   socketId: string;
   timeControl: TimeControl;
+  /** "<initial>+<inc>" for standard, "960:<initial>+<inc>" for Chess960, "random" for random pairing. */
   key: string;
+  variant: "standard" | "chess960" | "random";
+  since: number;
 }
 
 interface Challenge {
@@ -67,7 +98,12 @@ interface Challenge {
   socketId: string;
   timeControl: TimeControl;
   createdAt: number;
+  setup: GameSetup;
+  /** Creator's color; "random" = decided when the game starts. */
+  color: Color | "random";
 }
+
+const RANDOM_DEFAULT_TC: TimeControl = { initial: 300, increment: 0 };
 
 const FIRST_MOVE_MS = 30_000;
 
@@ -143,6 +179,27 @@ const other = (color: Color): Color => (color === "w" ? "b" : "w");
 const plyOf = (game: LiveGame) => game.chess.history().length;
 const clocksRunning = (game: LiveGame) => plyOf(game) >= 2;
 
+function newBoard(setup: GameSetup): Board {
+  if (setup.variant === "chess960") return new Chess960Game(setup.fen || chess960StartFen());
+  return (setup.fen ? new Chess(setup.fen) : new Chess()) as unknown as Board;
+}
+
+/** Validates a custom start position; returns the normalized FEN or an error. */
+function parseCustomFen(raw: unknown): { fen: string } | { error: string } {
+  const text = String(raw || "").trim();
+  if (!text || text.length > 120) return { error: "Thế cờ không hợp lệ" };
+  let chess: Chess;
+  try { chess = new Chess(text); } catch { return { error: "Thế cờ không hợp lệ theo luật cờ vua" }; }
+  const parts = chess.fen().split(" ");
+  // The side that is NOT to move may not be in check.
+  try {
+    const flipped = new Chess([parts[0], parts[1] === "w" ? "b" : "w", "-", "-", "0", "1"].join(" "));
+    if (flipped.inCheck()) return { error: `${parts[1] === "w" ? "Đen" : "Trắng"} đang bị chiếu nhưng không tới lượt` };
+  } catch { return { error: "Thế cờ không hợp lệ" }; }
+  if (chess.isGameOver()) return { error: "Thế cờ này đã kết thúc (chiếu hết, hết nước hoặc không đủ quân)" };
+  return { fen: chess.fen() };
+}
+
 function remaining(game: LiveGame, color: Color, now = Date.now()): number {
   if (game.status !== "playing" || !clocksRunning(game) || game.chess.turn() !== color) return game.clocks[color];
   return Math.max(0, game.clocks[color] - (now - game.turnStartedAt));
@@ -154,6 +211,9 @@ function snapshot(game: LiveGame) {
   return {
     id: game.id,
     fen: game.chess.fen(),
+    variant: game.variant,
+    startFen: game.startFen,
+    castlingRights: game.chess instanceof Chess960Game ? game.chess.rights : null,
     moves: game.chess.history(),
     lastMove: game.lastMove,
     turn: game.chess.turn(),
@@ -177,7 +237,7 @@ function snapshot(game: LiveGame) {
   };
 }
 
-function hasMatingMaterial(chess: Chess, color: Color): boolean {
+function hasMatingMaterial(chess: Board, color: Color): boolean {
   const pieces = chess.board().flat().filter((p) => p && p.color === color).map((p) => p!.type);
   const nonKing = pieces.filter((t) => t !== "k");
   if (nonKing.some((t) => t === "q" || t === "r" || t === "p")) return true;
@@ -197,7 +257,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     for (const seek of seeks.values()) bySeek[seek.key] = (bySeek[seek.key] || 0) + 1;
     let playing = 0;
     for (const game of games.values()) if (game.status === "playing") playing++;
-    return { online: io.engine.clientsCount, playing, seeks: bySeek };
+    return { online: io.engine.clientsCount, playing, seeks: bySeek, waiting: seeks.size };
   };
   let statsQueued = false;
   const emitLobbyStats = () => {
@@ -279,6 +339,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
           Result: result,
           TimeControl: `${game.timeControl.initial}+${game.timeControl.increment}`,
           Termination: termination,
+          ...(game.variant === "custom" ? { SetUp: "1", FEN: game.startFen } : {}),
         };
         for (const [key, value] of Object.entries(headers)) game.chess.setHeader(key, value);
         await prisma.onlineGame.create({
@@ -307,19 +368,23 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     disconnectTimer: null,
   });
 
-  function startGame(a: { identity: Identity; socketId: string }, b: { identity: Identity; socketId: string }, timeControl: TimeControl) {
-    const [whiteSide, blackSide] = Math.random() < 0.5 ? [a, b] : [b, a];
-    return createGame(whiteSide.identity, blackSide.identity, timeControl, null);
+  function startGame(a: { identity: Identity; socketId: string }, b: { identity: Identity; socketId: string }, timeControl: TimeControl, setup: GameSetup = { variant: "standard", fen: null }, aColor: Color | "random" = "random") {
+    const aWhite = aColor === "random" ? Math.random() < 0.5 : aColor === "w";
+    const [whiteSide, blackSide] = aWhite ? [a, b] : [b, a];
+    return createGame(whiteSide.identity, blackSide.identity, timeControl, null, setup);
   }
 
-  function createGame(white: Identity, black: Identity, timeControl: TimeControl, tournament: TournamentRef | null): string {
+  function createGame(white: Identity, black: Identity, timeControl: TimeControl, tournament: TournamentRef | null, setup: GameSetup = { variant: "standard", fen: null }): string {
+    const board = newBoard(setup);
     const whiteSide = { identity: white }, blackSide = { identity: black };
     const id = crypto.randomUUID();
     const game: LiveGame = {
       id,
       white: { ...white, sockets: new Set(), disconnectTimer: null },
       black: { ...black, sockets: new Set(), disconnectTimer: null },
-      chess: new Chess(),
+      chess: board,
+      variant: setup.variant,
+      startFen: board.fen(),
       timeControl,
       clocks: { w: timeControl.initial * 1000, b: timeControl.initial * 1000 },
       turnStartedAt: Date.now(),
@@ -424,22 +489,49 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
 
     socket.on("lobby:stats", (ack) => reply(ack, lobbyStats()));
 
+    const canSeek = (ack: unknown) => {
+      if (activeGame()?.status === "playing") { reply(ack, { ok: false, error: "Bạn đang có một ván chưa kết thúc", activeGameId: activeGame()!.id }); return false; }
+      const inTournament = tournamentBlocking(identity.id);
+      if (inTournament) { reply(ack, { ok: false, error: `Bạn đang thi đấu giải "${inTournament}"` }); return false; }
+      return true;
+    };
+    const setupOf = (variant: Seek["variant"]): GameSetup => ({ variant: variant === "chess960" ? "chess960" : "standard", fen: null });
+
     socket.on("seek:start", (raw, ack) => {
       const timeControl = parseTimeControl(raw);
       if (!timeControl) return reply(ack, { ok: false, error: "Thời gian không hợp lệ" });
-      if (activeGame()?.status === "playing") return reply(ack, { ok: false, error: "Bạn đang có một ván chưa kết thúc", activeGameId: activeGame()!.id });
-      const inTournament = tournamentBlocking(identity.id);
-      if (inTournament) return reply(ack, { ok: false, error: `Bạn đang thi đấu giải "${inTournament}"` });
-      const key = tcKey(timeControl);
+      if (!canSeek(ack)) return;
+      const variant: Seek["variant"] = raw?.variant === "chess960" ? "chess960" : "standard";
+      const key = `${variant === "chess960" ? "960:" : ""}${tcKey(timeControl)}`;
       seeks.delete(identity.id);
-      const opponent = [...seeks.values()].find((seek) => seek.key === key && seek.identity.id !== identity.id);
+      // Same time control and variant first; otherwise someone waiting for "random" pairing takes this game.
+      const candidates = [...seeks.values()].filter((seek) => seek.identity.id !== identity.id).sort((x, y) => x.since - y.since);
+      const opponent = candidates.find((seek) => seek.key === key) || candidates.find((seek) => seek.variant === "random");
       if (opponent) {
         seeks.delete(opponent.identity.id);
         reply(ack, { ok: true, matched: true });
-        startGame(opponent, { identity, socketId: socket.id }, timeControl);
+        startGame(opponent, { identity, socketId: socket.id }, timeControl, setupOf(variant));
         return;
       }
-      seeks.set(identity.id, { identity, socketId: socket.id, timeControl, key });
+      seeks.set(identity.id, { identity, socketId: socket.id, timeControl, key, variant, since: Date.now() });
+      reply(ack, { ok: true, matched: false });
+      emitLobbyStats();
+    });
+
+    // Random pairing: play whoever has been waiting longest, with their settings;
+    // two random seekers play 5+0 standard.
+    socket.on("seek:random", (ack) => {
+      if (!canSeek(ack)) return;
+      seeks.delete(identity.id);
+      const opponent = [...seeks.values()].filter((seek) => seek.identity.id !== identity.id).sort((x, y) => x.since - y.since)[0];
+      if (opponent) {
+        seeks.delete(opponent.identity.id);
+        const timeControl = opponent.variant === "random" ? RANDOM_DEFAULT_TC : opponent.timeControl;
+        reply(ack, { ok: true, matched: true });
+        startGame(opponent, { identity, socketId: socket.id }, timeControl, setupOf(opponent.variant));
+        return;
+      }
+      seeks.set(identity.id, { identity, socketId: socket.id, timeControl: RANDOM_DEFAULT_TC, key: "random", variant: "random", since: Date.now() });
       reply(ack, { ok: true, matched: false });
       emitLobbyStats();
     });
@@ -454,16 +546,33 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       const timeControl = parseTimeControl(raw);
       if (!timeControl) return reply(ack, { ok: false, error: "Thời gian không hợp lệ" });
       if (activeGame()?.status === "playing") return reply(ack, { ok: false, error: "Bạn đang có một ván chưa kết thúc", activeGameId: activeGame()!.id });
+      let setup: GameSetup = { variant: "standard", fen: null };
+      if (raw?.variant === "chess960") setup = { variant: "chess960", fen: chess960StartFen() };
+      else if (raw?.fen) {
+        const parsed = parseCustomFen(raw.fen);
+        if ("error" in parsed) return reply(ack, { ok: false, error: parsed.error });
+        setup = { variant: "custom", fen: parsed.fen };
+      }
+      const color: Challenge["color"] = raw?.color === "w" || raw?.color === "b" ? raw.color : "random";
       for (const [code, challenge] of challenges) if (challenge.identity.id === identity.id) challenges.delete(code);
       const code = crypto.randomBytes(5).toString("base64url");
-      challenges.set(code, { code, identity, socketId: socket.id, timeControl, createdAt: Date.now() });
+      challenges.set(code, { code, identity, socketId: socket.id, timeControl, createdAt: Date.now(), setup, color });
       reply(ack, { ok: true, code, timeControl });
     });
 
     socket.on("challenge:info", (raw, ack) => {
       const challenge = challenges.get(String(raw?.code || ""));
       if (!challenge || Date.now() - challenge.createdAt > CHALLENGE_TTL_MS) return reply(ack, { ok: false, error: "Lời mời không còn hiệu lực" });
-      reply(ack, { ok: true, from: challenge.identity.name, timeControl: challenge.timeControl, isOwn: challenge.identity.id === identity.id });
+      reply(ack, {
+        ok: true,
+        from: challenge.identity.name,
+        timeControl: challenge.timeControl,
+        isOwn: challenge.identity.id === identity.id,
+        variant: challenge.setup.variant,
+        fen: challenge.setup.variant === "custom" ? challenge.setup.fen : null,
+        // Color of the person opening the link.
+        yourColor: challenge.color === "random" ? "random" : other(challenge.color),
+      });
     });
 
     socket.on("challenge:accept", (raw, ack) => {
@@ -478,7 +587,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       }
       challenges.delete(challenge.code);
       reply(ack, { ok: true });
-      startGame(challenge, { identity, socketId: socket.id }, challenge.timeControl);
+      startGame(challenge, { identity, socketId: socket.id }, challenge.timeControl, challenge.setup, challenge.color);
     });
 
     socket.on("challenge:cancel", (ack) => {
@@ -517,7 +626,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       }
       let move;
       try {
-        move = game.chess.move({ from: String(raw?.from) as Square, to: String(raw?.to) as Square, promotion: raw?.promotion ? String(raw.promotion) : undefined });
+        move = game.chess.move({ from: String(raw?.from), to: String(raw?.to), promotion: raw?.promotion ? String(raw.promotion) : undefined });
       } catch {
         move = null;
       }

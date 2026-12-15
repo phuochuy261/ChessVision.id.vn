@@ -34,6 +34,10 @@ export interface OnlineState {
   termination: string | null;
   drawOffer: Color | null;
   tournament: { id: string; name: string; round: number } | null;
+  variant: 'standard' | 'chess960' | 'custom';
+  startFen: string;
+  /** Chess960 only: rook squares that may still castle. */
+  castlingRights: string[] | null;
 }
 
 export interface Me {
@@ -47,6 +51,8 @@ export interface LobbyStats {
   online: number;
   playing: number;
   seeks: Record<string, number>;
+  /** Everyone waiting in the lobby (any time control / variant / random). */
+  waiting?: number;
 }
 
 export const tcKey = (tc: TimeControl) => `${tc.initial}+${tc.increment}`;

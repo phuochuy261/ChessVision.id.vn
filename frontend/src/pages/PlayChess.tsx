@@ -34,7 +34,22 @@ const BOT_LEVELS = [
   { id: 'stockfish', name: 'Stockfish 18 Native (AVX-VNNI) · ~3500+', skillLevel: 20, depth: 18, noise: 0 },
 ] as const;
 
-export default function PlayChess({ initialRecognitionMode = false }: { initialRecognitionMode?: boolean }) {
+/** Castling rights a set-up position can have: king and rook still on their home squares. */
+function autoCastling(placement: string): string {
+  const rows = expandPlacement(placement);
+  if (!rows) return '-';
+  const at = (square: string) => rows[8 - Number(square[1])]?.['abcdefgh'.indexOf(square[0])];
+  let rights = '';
+  if (at('e1') === 'K') { if (at('h1') === 'R') rights += 'K'; if (at('a1') === 'R') rights += 'Q'; }
+  if (at('e8') === 'k') { if (at('h8') === 'r') rights += 'k'; if (at('a8') === 'r') rights += 'q'; }
+  return rights || '-';
+}
+
+/**
+ * onlineSetup: the board editor used to build a custom start position for an
+ * online invite ("Tùy chọn bàn cờ"); finishing it goes back to the lobby.
+ */
+export default function PlayChess({ initialRecognitionMode = false, onlineSetup = false }: { initialRecognitionMode?: boolean; onlineSetup?: boolean }) {
   const navigate = useNavigate();
   const { engineSource, setEngineSource } = useEngine();
   const { mode: rawMode } = useParams();
@@ -54,8 +69,8 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
   const [botLevel, setBotLevel] = useState('stockfish');
   const [timeline, setTimeline] = useState<TimelineMove[]>([]);
   const [timelineIndex, setTimelineIndex] = useState(0);
-  const [setupMode, setSetupMode] = useState(initialRecognitionMode);
-  const [setupFen, setSetupFen] = useState(chessRef.current.fen());
+  const [setupMode, setSetupMode] = useState(initialRecognitionMode || onlineSetup);
+  const [setupFen, setSetupFen] = useState(() => (onlineSetup && sessionStorage.getItem('onlineCustomFen')) || chessRef.current.fen());
   const [setupTurn, setSetupTurn] = useState<'w' | 'b'>('w');
   const [showTurnPicker, setShowTurnPicker] = useState(false);
   const [selectedSetupPiece, setSelectedSetupPiece] = useState<{ color: 'w'|'b'; type: 'k'|'q'|'r'|'b'|'n'|'p' } | null>(null);
@@ -472,6 +487,19 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
 
   const confirmSetupStart = (startColor: 'w' | 'b') => {
     const placement = setupFen.split(' ')[0];
+    if (onlineSetup) {
+      let customFen = `${placement} ${startColor} ${autoCastling(placement)} - 0 1`;
+      try { customFen = new Chess(customFen).fen(); } catch {
+        try { customFen = new Chess(`${placement} ${startColor} - - 0 1`).fen(); } catch {
+          setFenMessage({ type: 'error', text: 'Không thể dùng thế cờ này.' });
+          setShowTurnPicker(false);
+          return;
+        }
+      }
+      sessionStorage.setItem('onlineCustomFen', customFen);
+      navigate('/online', { state: { customFen } });
+      return;
+    }
     const startFen = `${placement} ${startColor} - - 0 1`;
     try {
       const board = new Chess(startFen);
@@ -687,8 +715,9 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
         <aside className="flex w-full min-w-[280px] max-w-[400px] flex-1 flex-col gap-3 rounded-xl border border-border-dark bg-bg-panel p-3">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <button type="button" onClick={() => navigate('/dashboard')} className="text-xs font-semibold text-gray-400 transition hover:text-white cursor-pointer">← Dashboard</button>
-              <h1 className="text-lg font-bold text-white">{initialRecognitionMode ? 'AI nhận diện bàn cờ' : 'Xếp bàn cờ'}</h1>
+              <button type="button" onClick={() => navigate(onlineSetup ? '/online' : '/dashboard')} className="text-xs font-semibold text-gray-400 transition hover:text-white cursor-pointer">← {onlineSetup ? 'Chơi online' : 'Dashboard'}</button>
+              <h1 className="text-lg font-bold text-white">{onlineSetup ? 'Tùy chọn bàn cờ' : initialRecognitionMode ? 'AI nhận diện bàn cờ' : 'Xếp bàn cờ'}</h1>
+              {onlineSetup && <p className="mt-0.5 text-[11px] leading-snug text-gray-400">Xếp thế cờ (chấp quân, thế cờ từ ảnh…), bấm <b className="text-gray-200">Xong</b>, rồi chọn màu quân và gửi link cho bạn.</p>}
             </div>
             <div className="flex gap-1.5">
               <button type="button" onClick={() => setSetupBoardOrientation((prev) => (prev === 'white' ? 'black' : 'white'))} title={`Xoay góc nhìn (đang ${setupBoardOrientation === 'white' ? 'Trắng' : 'Đen'} ở dưới) — không đổi ô của quân`} aria-label="Xoay góc nhìn" className="rounded-lg border border-border-dark bg-bg-panel-light px-2.5 py-1.5 text-xs font-bold text-white hover:bg-border-dark">⟲ Xoay</button>
@@ -740,8 +769,8 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
 
           <div className="grid grid-cols-3 gap-2 border-t border-border-dark/60 pt-3">
             <button type="button" onClick={clearSetup} className="rounded-lg border border-red-400/30 bg-red-500/80 px-2 py-2 text-sm font-bold text-white transition hover:bg-red-500 cursor-pointer">Xóa bàn</button>
-            <button type="button" onClick={()=>initialRecognitionMode ? navigate('/dashboard') : setSetupMode(false)} className="rounded-lg border border-border-dark bg-bg-panel-light px-2 py-2 text-sm font-bold text-white transition hover:bg-border-dark cursor-pointer">Hủy</button>
-            <button type="button" onClick={startFromSetup} className="rounded-lg bg-brand-primary px-2 py-2 text-sm font-extrabold text-bg-dark shadow transition hover:brightness-110 cursor-pointer">Bắt đầu</button>
+            <button type="button" onClick={()=>onlineSetup ? navigate('/online') : initialRecognitionMode ? navigate('/dashboard') : setSetupMode(false)} className="rounded-lg border border-border-dark bg-bg-panel-light px-2 py-2 text-sm font-bold text-white transition hover:bg-border-dark cursor-pointer">Hủy</button>
+            <button type="button" onClick={startFromSetup} className="rounded-lg bg-brand-primary px-2 py-2 text-sm font-extrabold text-bg-dark shadow transition hover:brightness-110 cursor-pointer">{onlineSetup ? 'Xong' : 'Bắt đầu'}</button>
           </div>
         </aside>
       </main>

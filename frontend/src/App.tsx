@@ -70,6 +70,7 @@ function App() {
             }
           />
           <Route path="/online" element={<ProtectedRoute><AppShell><OnlineLobby /></AppShell></ProtectedRoute>} />
+          <Route path="/online/setup" element={<ProtectedRoute><AppShell><PlayChess onlineSetup /></AppShell></ProtectedRoute>} />
           <Route path="/online/invite/:code" element={<ProtectedRoute><AppShell><OnlineLobby /></AppShell></ProtectedRoute>} />
           <Route path="/online/game/:gameId" element={<ProtectedRoute><AppShell><OnlineGame /></AppShell></ProtectedRoute>} />
           <Route path="/tournaments" element={<ProtectedRoute><AppShell><Tournaments /></AppShell></ProtectedRoute>} />

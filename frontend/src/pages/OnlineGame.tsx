@@ -12,6 +12,7 @@ import { canClickWith, canDragWith, useBoardPrefs } from '../lib/boardPrefs';
 import { addMoveHints, PREMOVE_STYLE, SELECTED_STYLE } from '../lib/moveHints';
 import { applyPremoves, boardFromFen, MAX_PREMOVES, premoveDestinations, resolvePremove, toPositionObject, type Premove } from '../lib/premove';
 import { playMoveSound, playSound } from '../lib/sound';
+import { Chess960Game } from '../lib/chess960';
 import { formatClock, formatTimeControl, request, speedOf, useOnline, type Color, type OnlineSeat, type OnlineState } from '../lib/online';
 
 const LIGHT = '#eeeed2';
@@ -33,7 +34,7 @@ export default function OnlineGame() {
   const [analyzing, setAnalyzing] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [resultDismissed, setResultDismissed] = useState(false);
-  const movesEndRef = useRef<HTMLDivElement>(null);
+  const movesBoxRef = useRef<HTMLDivElement>(null);
 
   const applyState = useCallback((next: OnlineState) => {
     setState(next);
@@ -72,10 +73,16 @@ export default function OnlineGame() {
     return () => clearInterval(timer);
   }, [running]);
 
-  useEffect(() => { movesEndRef.current?.scrollIntoView({ block: 'nearest' }); }, [state?.moves.length]);
+  // Keep the latest move visible by scrolling the move list itself — never the page
+  // (scrollIntoView moved the whole page on phones, where the list sits under the board).
+  useEffect(() => { const box = movesBoxRef.current; if (box) box.scrollTop = box.scrollHeight; }, [state?.moves.length]);
 
   const fen = optimisticFen ?? state?.fen ?? new Chess().fen();
-  const chess = useMemo(() => new Chess(fen), [fen]);
+  const is960 = state?.variant === 'chess960';
+  const rights = state?.castlingRights;
+  /** Rules for the shown position: chess.js, or the Chess960 layer (castling onto the rook). */
+  const makeBoard = useCallback((position: string) => (is960 ? new Chess960Game(position, rights ?? []) : new Chess(position)), [is960, rights]);
+  const chess = useMemo(() => makeBoard(fen), [fen, makeBoard]);
   const orientation: 'white' | 'black' = ((myColor ?? 'w') === 'w') !== flipped ? 'white' : 'black';
   const myTurn = Boolean(state && myColor && state.status === 'playing' && state.turn === myColor && !optimisticFen);
 
@@ -102,10 +109,12 @@ export default function OnlineGame() {
   const virtualBoard = useMemo(() => applyPremoves(boardFromFen(fen), premoves), [fen, premoves]);
 
   const sendMove = async (from: string, to: string, promotion?: PromotionPiece) => {
-    const preview = new Chess(fen);
+    const preview = makeBoard(fen);
     let san = '';
     try {
-      san = preview.move({ from: from as Square, to: to as Square, promotion }).san;
+      const played = preview.move({ from: from as Square, to: to as Square, promotion });
+      if (!played) return false;
+      san = played.san;
     } catch {
       return false;
     }
@@ -233,7 +242,7 @@ export default function OnlineGame() {
     if (!state) return;
     setAnalyzing(true);
     try {
-      const replay = new Chess();
+      const replay = new Chess(state.startFen);
       replay.setHeader('Event', 'ChessVision Online');
       replay.setHeader('White', state.white.name);
       replay.setHeader('Black', state.black.name);
@@ -250,7 +259,7 @@ export default function OnlineGame() {
   };
 
   const tournament = state?.tournament ?? null;
-  const playAgain = () => tournament ? navigate(`/tournaments/${tournament.id}`) : navigate('/online', { state: { seek: state?.timeControl } });
+  const playAgain = () => tournament ? navigate(`/tournaments/${tournament.id}`) : navigate('/online', { state: { seek: state?.timeControl, variant: state?.variant === 'chess960' ? 'chess960' : 'standard' } });
   const canAbort = !tournament;
 
   if (error && !state) {
@@ -327,7 +336,7 @@ export default function OnlineGame() {
           <div className="rounded-xl border border-white/[0.08] bg-[#232323] p-4">
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-lg font-bold text-white">{formatTimeControl(state.timeControl)} <span className="text-sm font-medium text-[#999]">· {speedOf(state.timeControl)}</span></div>
+                <div className="text-lg font-bold text-white">{formatTimeControl(state.timeControl)} <span className="text-sm font-medium text-[#999]">· {speedOf(state.timeControl)}</span>{state.variant !== 'standard' && <span className="ml-2 rounded-md bg-[#7FA650]/15 px-1.5 py-0.5 align-middle text-[11px] font-bold text-[#a8ca82]">{state.variant === 'chess960' ? 'Chess960' : 'Thế cờ tùy chỉnh'}</span>}</div>
                 <div className="text-xs text-[#888]">{myColor ? `Bạn cầm quân ${myColor === 'w' ? 'Trắng' : 'Đen'}` : 'Đang xem ván đấu'}</div>
                 {tournament && <Link to={`/tournaments/${tournament.id}`} className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-xs font-semibold text-amber-200 hover:underline"><Trophy size={12} className="shrink-0" />{tournament.name}{tournament.round ? ` · Vòng ${tournament.round}` : ''}</Link>}
               </div>
@@ -348,7 +357,7 @@ export default function OnlineGame() {
 
           <div className="flex min-h-40 flex-1 flex-col rounded-xl border border-white/[0.08] bg-[#232323]">
             <div className="border-b border-white/[0.06] px-4 py-2.5 text-xs font-semibold uppercase tracking-[.12em] text-[#777]">Nước đi</div>
-            <div className="max-h-72 flex-1 overflow-y-auto px-2 py-2 font-mono text-sm">
+            <div ref={movesBoxRef} className="max-h-72 flex-1 overflow-y-auto overscroll-contain px-2 py-2 font-mono text-sm">
               {movePairs.length === 0 && <div className="px-2 py-4 text-center font-sans text-xs text-[#777]">Chưa có nước đi nào</div>}
               {movePairs.map(([number, white, black]) => (
                 <div key={number} className="grid grid-cols-[2.5rem_1fr_1fr] rounded px-2 py-0.5 odd:bg-white/[0.02]">
@@ -357,7 +366,6 @@ export default function OnlineGame() {
                   <span className="text-white">{black || ''}</span>
                 </div>
               ))}
-              <div ref={movesEndRef} />
             </div>
           </div>
 
@@ -391,7 +399,7 @@ export default function OnlineGame() {
 
           {ended && (
             <div className="grid grid-cols-2 gap-2">
-              {plies >= 2 && <Button variant="primary" icon={<BarChart3 size={16} />} loading={analyzing} onClick={() => void analyzeGame()}>Phân tích</Button>}
+              {plies >= 2 && !is960 && <Button variant="primary" icon={<BarChart3 size={16} />} loading={analyzing} onClick={() => void analyzeGame()}>Phân tích</Button>}
               <Button variant="secondary" icon={tournament ? <Trophy size={16} /> : <RotateCcw size={16} />} onClick={playAgain}>{tournament ? 'Về giải đấu' : 'Ván mới'}</Button>
             </div>
           )}
@@ -406,7 +414,7 @@ export default function OnlineGame() {
             <div className="mt-1 text-sm text-[#999]">{state.termination}</div>
             {state.result !== '*' && <div className="mt-3 font-mono text-lg text-white">{state.result}</div>}
             <div className="mt-5 grid gap-2">
-              {plies >= 2 && <Button variant="primary" icon={<BarChart3 size={16} />} loading={analyzing} onClick={() => void analyzeGame()}>Phân tích ván này</Button>}
+              {plies >= 2 && !is960 && <Button variant="primary" icon={<BarChart3 size={16} />} loading={analyzing} onClick={() => void analyzeGame()}>Phân tích ván này</Button>}
               <Button variant="secondary" icon={tournament ? <Trophy size={16} /> : <RotateCcw size={16} />} onClick={playAgain}>{tournament ? 'Về bảng xếp hạng giải' : 'Tìm ván mới'}</Button>
               {tournament && myColor && <div className="text-xs text-[#999]">Ván tiếp theo của giải sẽ tự mở khi được ghép cặp.</div>}
               <Button variant="ghost" onClick={() => setResultDismissed(true)}>Xem lại bàn cờ</Button>
