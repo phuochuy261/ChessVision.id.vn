@@ -5,6 +5,7 @@ import { parsePgn } from "../../infrastructure/chess/pgnParser";
 import {
   StockfishEngine,
   EngineWdl,
+  EvaluationResult,
   sideToMoveFromFen,
   uciToSan,
 } from "../../infrastructure/chess/stockfishEngine";
@@ -99,15 +100,28 @@ export class AnalyzeGameUseCase {
       const parsedByPly = new Map(parsed.moves.map((m) => [m.ply, m]));
       const gameSan = moves.map((item) => item.notation);
 
+      // The position after move N is the position before move N+1, so each
+      // position is searched once (MultiPV 3) and reused: about half the engine
+      // time of searching every "before" and "after" position separately.
+      const cache = new Map<string, EvaluationResult>();
+      const evaluatePosition = async (fen: string) => {
+        const hit = cache.get(fen);
+        if (hit) return hit;
+        const result = await engine.evaluate(fen, depth, 3);
+        if (cache.size > 4) cache.delete(cache.keys().next().value as string);
+        cache.set(fen, result);
+        return result;
+      };
+
       for (const move of moves) {
         const parsedMove = parsedByPly.get(move.ply);
         const color = (move.color === "b" ? "b" : "w") as "w" | "b";
         const sideBefore = sideToMoveFromFen(move.fenBefore);
 
-        let beforeEval = await engine.evaluate(move.fenBefore, depth, 3);
+        let beforeEval = await evaluatePosition(move.fenBefore);
         let whiteBefore = toWhiteCentipawns(beforeEval.score, sideBefore);
 
-        const afterEval = await engine.evaluate(move.fenAfter, depth);
+        const afterEval = await evaluatePosition(move.fenAfter);
         const sideAfter = sideToMoveFromFen(move.fenAfter);
         const whiteAfter = toWhiteCentipawns(afterEval.score, sideAfter);
 

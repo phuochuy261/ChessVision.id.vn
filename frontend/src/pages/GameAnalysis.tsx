@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { canDragWith, useBoardPrefs } from '../lib/boardPrefs';
+import { playMoveSound, playSound } from '../lib/sound';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import ResizableBoard from '../components/chess/ResizableBoard';
 import { Chessboard } from 'react-chessboard';
@@ -155,6 +157,16 @@ export default function GameAnalysis() {
   }, [maxPly, freeMode, freeHistory, freeHistoryIndex, showExplanation]);
 
   const currentMove = plyIndex > 0 ? moves[plyIndex - 1] : null;
+  const boardPrefs = useBoardPrefs();
+  // Lichess-style: a sound for each step through the game (forward = that move's sound).
+  const previousPly = useRef(plyIndex);
+  useEffect(() => {
+    const step = plyIndex - previousPly.current;
+    previousPly.current = plyIndex;
+    if (Math.abs(step) !== 1) return;
+    if (step > 0 && currentMove) playMoveSound(currentMove.notation);
+    else playSound('move');
+  }, [plyIndex, currentMove]);
   const explanationLine = useMemo(() => {
     if (!currentMove?.analysis) return [];
     if (['Brilliant', 'Great', 'Best'].includes(currentMove.analysis.moveQuality)) {
@@ -305,7 +317,7 @@ export default function GameAnalysis() {
 
   return (
     <div className="ui-fade-in flex flex-col">
-      <header className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#232323] px-4 py-3 sm:px-5">
+      <header className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#232323] px-3 py-2">
         <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={() => navigate(-1)}
@@ -349,69 +361,8 @@ export default function GameAnalysis() {
       <main className="flex w-full flex-1 flex-wrap items-start justify-center gap-5">
         {/* Left: players + board + controls */}
         <section className="flex w-max min-w-0 max-w-full flex-col gap-4">
-          {/* Accuracy cards — both players like Chess.com */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="bg-bg-panel border border-border-dark rounded-xl p-4 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-white text-black flex items-center justify-center font-bold text-lg">
-                ♔
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-white font-semibold truncate flex items-center gap-1.5">
-                  <span>{game.white}</span>
-                  {game.whiteElo && (
-                    <span className="text-xs px-1.5 py-0.5 rounded bg-white/10 text-gray-300 font-mono font-normal">
-                      ({game.whiteElo})
-                    </span>
-                  )}
-                </div>
-                <div className="text-xs text-gray-400">Trắng</div>
-              </div>
-              <div className="text-right">
-                <div className="text-[10px] uppercase tracking-wide text-gray-500">Accuracy</div>
-                <div className="text-2xl font-bold text-brand-primary leading-none">
-                  {whiteAcc != null ? whiteAcc.toFixed(1) : '—'}
-                  <span className="text-sm">%</span>
-                </div>
-                {game.statistics?.whiteAvgCentipawnLoss != null && (
-                  <div className="text-[10px] text-gray-500 mt-1">
-                    ACPL {game.statistics.whiteAvgCentipawnLoss.toFixed(0)}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="bg-bg-panel border border-border-dark rounded-xl p-4 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-zinc-900 text-white border border-border-dark flex items-center justify-center font-bold text-lg">
-                ♚
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-white font-semibold truncate flex items-center gap-1.5">
-                  <span>{game.black}</span>
-                  {game.blackElo && (
-                    <span className="text-xs px-1.5 py-0.5 rounded bg-white/10 text-gray-300 font-mono font-normal">
-                      ({game.blackElo})
-                    </span>
-                  )}
-                </div>
-                <div className="text-xs text-gray-400">Đen</div>
-              </div>
-              <div className="text-right">
-                <div className="text-[10px] uppercase tracking-wide text-gray-500">Accuracy</div>
-                <div className="text-2xl font-bold text-sky-300 leading-none">
-                  {blackAcc != null ? blackAcc.toFixed(1) : '—'}
-                  <span className="text-sm">%</span>
-                </div>
-                {game.statistics?.blackAvgCentipawnLoss != null && (
-                  <div className="text-[10px] text-gray-500 mt-1">
-                    ACPL {game.statistics.blackAvgCentipawnLoss.toFixed(0)}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
           {/* Board + eval bar */}
-          <div className="bg-bg-panel border border-border-dark rounded-xl p-4 sm:p-5">
+          <div className="bg-bg-panel border border-border-dark rounded-xl p-3">
             <div className="flex gap-3 items-stretch justify-center">
               {/* Eval bar */}
               <div
@@ -434,7 +385,7 @@ export default function GameAnalysis() {
               <ResizableBoard
                 storageId="analysis"
                 reserveWidth={84}
-                reserveHeight={230}
+                reserveBelow={72}
                 overlay={<>{(showExplanation || showBestMove) && (
                   <button
                     type="button"
@@ -458,7 +409,7 @@ export default function GameAnalysis() {
                     draggingPieceStyle: { filter: 'drop-shadow(0 10px 12px rgba(0,0,0,.38))', transform: 'scale(1.07)' },
                     draggingPieceGhostStyle: { opacity: 0.22 },
                     dropSquareStyle: { boxShadow: 'inset 0 0 0 4px rgba(127,166,80,.72)' },
-                    allowDragging: true,
+                    allowDragging: canDragWith(boardPrefs.moveMode),
                     onPieceDrop: handleFreePieceDrop,
                     allowDrawingArrows: true,
                     clearArrowsOnPositionChange: true,
@@ -498,7 +449,7 @@ export default function GameAnalysis() {
               <CapturedPiecesPanel captured={captured} />
             </div>
 
-            <div className="flex flex-wrap gap-2 mt-5 justify-center">
+            <div className="flex flex-wrap gap-2 mt-3 justify-center">
               <NavBtn
                 title="Đầu ván"
                 onClick={() => {
@@ -559,6 +510,67 @@ export default function GameAnalysis() {
 
         {/* Right panel */}
         <section className="flex min-w-[300px] max-w-[520px] flex-1 flex-col gap-4">
+          {/* Accuracy cards — both players like Chess.com */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="bg-bg-panel border border-border-dark rounded-xl px-3 py-2.5 flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-white text-black flex items-center justify-center font-bold text-lg">
+                ♔
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-white font-semibold truncate flex items-center gap-1.5">
+                  <span>{game.white}</span>
+                  {game.whiteElo && (
+                    <span className="text-xs px-1.5 py-0.5 rounded bg-white/10 text-gray-300 font-mono font-normal">
+                      ({game.whiteElo})
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs text-gray-400">Trắng</div>
+              </div>
+              <div className="text-right">
+                <div className="text-[10px] uppercase tracking-wide text-gray-500">Accuracy</div>
+                <div className="text-2xl font-bold text-brand-primary leading-none">
+                  {whiteAcc != null ? whiteAcc.toFixed(1) : '—'}
+                  <span className="text-sm">%</span>
+                </div>
+                {game.statistics?.whiteAvgCentipawnLoss != null && (
+                  <div className="text-[10px] text-gray-500 mt-1">
+                    ACPL {game.statistics.whiteAvgCentipawnLoss.toFixed(0)}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="bg-bg-panel border border-border-dark rounded-xl px-3 py-2.5 flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-zinc-900 text-white border border-border-dark flex items-center justify-center font-bold text-lg">
+                ♚
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-white font-semibold truncate flex items-center gap-1.5">
+                  <span>{game.black}</span>
+                  {game.blackElo && (
+                    <span className="text-xs px-1.5 py-0.5 rounded bg-white/10 text-gray-300 font-mono font-normal">
+                      ({game.blackElo})
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs text-gray-400">Đen</div>
+              </div>
+              <div className="text-right">
+                <div className="text-[10px] uppercase tracking-wide text-gray-500">Accuracy</div>
+                <div className="text-2xl font-bold text-sky-300 leading-none">
+                  {blackAcc != null ? blackAcc.toFixed(1) : '—'}
+                  <span className="text-sm">%</span>
+                </div>
+                {game.statistics?.blackAvgCentipawnLoss != null && (
+                  <div className="text-[10px] text-gray-500 mt-1">
+                    ACPL {game.statistics.blackAvgCentipawnLoss.toFixed(0)}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
           {/* Move classification */}
           <div key={currentMove?.id || 'start'} data-review-quality className={`ui-surface-enter rounded-xl border p-4 ${qMeta.bgClass} ${qMeta.borderClass}`}>
             <div className="text-xs text-gray-400 mb-1">Nước đi hiện tại</div>

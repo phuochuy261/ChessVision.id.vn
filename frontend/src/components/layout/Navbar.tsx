@@ -17,7 +17,7 @@ export default function Navbar({ onMenuClick }: { onMenuClick: () => void }) {
       </Link>
       <div className="ml-auto flex items-center gap-1 sm:gap-2">
         <button type="button" onClick={toggleTheme} title={theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'} aria-label="Đổi giao diện" className="nav-icon-button">{theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}</button>
-        {!isGuest && <button type="button" onClick={() => navigate('/settings')} title="Cài đặt" aria-label="Cài đặt" className="nav-icon-button"><Settings size={18}/></button>}
+        {<button type="button" onClick={() => navigate('/settings')} title="Cài đặt" aria-label="Cài đặt" className="nav-icon-button"><Settings size={18}/></button>}
         {isGuest ? (
           <div className="ml-1 flex items-center gap-2 border-l border-white/[0.08] pl-3">
             <span className="hidden rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200 sm:inline">Chế độ khách</span>

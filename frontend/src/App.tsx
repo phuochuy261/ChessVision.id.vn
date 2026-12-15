@@ -27,7 +27,7 @@ function App() {
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route
             path="/settings"
-            element={<ProtectedRoute accountOnly><AppShell><SettingsPage /></AppShell></ProtectedRoute>}
+            element={<ProtectedRoute><AppShell><SettingsPage /></AppShell></ProtectedRoute>}
           />
           <Route
             path="/dashboard"

@@ -8,6 +8,9 @@ import PromotionPicker from '../components/chess/PromotionPicker';
 import { Button } from '../components/ui/Button';
 import { api, getErrorMessage } from '../lib/api';
 import { requiresPromotion, type PendingPromotion, type PromotionPiece } from '../lib/promotion';
+import { canClickWith, canDragWith, useBoardPrefs } from '../lib/boardPrefs';
+import { addMoveHints, addPremoveHints, PREMOVE_STYLE, premoveTargets } from '../lib/moveHints';
+import { playMoveSound, playSound } from '../lib/sound';
 import { formatClock, formatTimeControl, request, speedOf, useOnline, type Color, type OnlineSeat, type OnlineState } from '../lib/online';
 
 const LIGHT = '#eeeed2';
@@ -89,13 +92,22 @@ export default function OnlineGame() {
     return state.clock.running === color ? Math.max(0, base - (now - receivedAt)) : base;
   };
 
+  const prefs = useBoardPrefs();
+  const [premove, setPremove] = useState<{ from: string; to: string } | null>(null);
+  const canPlay = Boolean(state && myColor && state.status === 'playing');
+  const premoveMode = canPlay && !myTurn && prefs.premove;
+  const ownSoundAt = useRef<number | null>(null);
+
   const sendMove = async (from: string, to: string, promotion?: PromotionPiece) => {
     const preview = new Chess(fen);
+    let san = '';
     try {
-      preview.move({ from: from as Square, to: to as Square, promotion });
+      san = preview.move({ from: from as Square, to: to as Square, promotion }).san;
     } catch {
       return false;
     }
+    playMoveSound(san);
+    ownSoundAt.current = (state?.moves.length ?? 0) + 1;
     setOptimisticFen(preview.fen());
     setSelected(null);
     const response = await request<{ ok: boolean; error?: string }>('game:move', { gameId, from, to, promotion }).catch((err) => ({ ok: false, error: err.message as string }));
@@ -107,30 +119,80 @@ export default function OnlineGame() {
     return true;
   };
 
-  const tryMove = (from: string, to: string): boolean => {
-    if (!myTurn) return false;
-    const piece = chess.get(from as Square);
-    if (!piece || piece.color !== myColor) return false;
-    const legal = chess.moves({ square: from as Square, verbose: true }).filter((move) => move.to === to);
-    if (!legal.length) return false;
-    if (requiresPromotion(piece, to)) {
-      setPendingPromotion({ from, to, color: piece.color });
-      return false;
+  /** 'played' = move sent, 'premove' = queued for the next turn, 'none' = not a valid target. */
+  const tryMove = (from: string, to: string): 'played' | 'premove' | 'none' => {
+    if (myTurn) {
+      const piece = chess.get(from as Square);
+      if (!piece || piece.color !== myColor) return 'none';
+      const legal = chess.moves({ square: from as Square, verbose: true }).some((move) => move.to === to);
+      if (!legal) return 'none';
+      if (requiresPromotion(piece, to)) {
+        setPendingPromotion({ from, to, color: piece.color });
+        return 'premove';
+      }
+      void sendMove(from, to);
+      return 'played';
     }
-    void sendMove(from, to);
-    return true;
+    if (premoveMode && myColor && premoveTargets(fen, from, myColor).includes(to)) {
+      setPremove({ from, to });
+      setSelected(null);
+      playSound('premove');
+      return 'premove';
+    }
+    return 'none';
   };
 
+  // Play the queued premove as soon as it is our turn (dropped if no longer legal).
+  useEffect(() => {
+    if (!premove || !state) return;
+    if (state.status !== 'playing') return setPremove(null);
+    if (!myTurn) return;
+    const queued = premove;
+    setPremove(null);
+    const position = new Chess(state.fen);
+    const piece = position.get(queued.from as Square);
+    const legal = position.moves({ square: queued.from as Square, verbose: true }).some((move) => move.to === queued.to);
+    if (!piece || piece.color !== myColor || !legal) return;
+    void sendMove(queued.from, queued.to, requiresPromotion(piece, queued.to) ? 'q' : undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myTurn, state?.fen, state?.status]);
+
+  // Sounds: opponent moves, game start / end, low time.
+  const soundCount = useRef<number | null>(null);
+  const lastStatus = useRef<string | null>(null);
+  const lowTimeWarned = useRef(false);
+  useEffect(() => {
+    if (!state) return;
+    const count = state.moves.length;
+    if (soundCount.current === null) {
+      if (state.status === 'playing' && count === 0) playSound('start');
+    } else if (count > soundCount.current && ownSoundAt.current !== count) {
+      playMoveSound(state.moves[count - 1]);
+    }
+    soundCount.current = count;
+    if (lastStatus.current === 'playing' && state.status === 'ended') window.setTimeout(() => playSound('end'), 200);
+    lastStatus.current = state.status;
+  }, [state]);
+  useEffect(() => {
+    if (!state || !myColor || state.clock.running !== myColor || state.clock.firstMoveDeadlineMs != null) return;
+    const left = clockMs(myColor);
+    if (left < 10_000 && !lowTimeWarned.current) { lowTimeWarned.current = true; playSound('lowtime'); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [now]);
+
   const onSquareClick = ({ square }: { square: string }) => {
-    if (!myTurn || pendingPromotion) return;
+    if (!canPlay || pendingPromotion || !canClickWith(prefs.moveMode)) return;
     const piece = chess.get(square as Square);
     if (selected && selected !== square) {
-      if (tryMove(selected, square)) return;
+      if (tryMove(selected, square) !== 'none') return;
       if (piece?.color === myColor) return setSelected(square);
       return setSelected(null);
     }
-    setSelected(piece?.color === myColor && selected !== square ? square : null);
+    if (!selected && premove && piece?.color !== myColor) setPremove(null);
+    setSelected(piece?.color === myColor && selected !== square && (myTurn || premoveMode) ? square : null);
   };
+
+  const cancelPremove = () => { setPremove(null); setSelected(null); };
 
   const squareStyles = useMemo(() => {
     const styles: Record<string, CSSProperties> = {};
@@ -143,19 +205,14 @@ export default function OnlineGame() {
       const king = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn());
       if (king) styles[king.square] = { ...styles[king.square], background: 'radial-gradient(circle, rgba(235,64,52,.9) 0%, rgba(235,64,52,.45) 45%, transparent 75%)' };
     }
-    if (selected) {
-      styles[selected] = { ...styles[selected], backgroundColor: 'rgba(127, 166, 80, 0.55)' };
-      for (const move of chess.moves({ square: selected as Square, verbose: true })) {
-        styles[move.to] = {
-          ...styles[move.to],
-          background: move.captured
-            ? 'radial-gradient(circle, transparent 58%, rgba(0,0,0,.28) 60%)'
-            : 'radial-gradient(circle, rgba(0,0,0,.24) 22%, transparent 24%)',
-        };
-      }
+    if (premove) {
+      styles[premove.from] = { ...styles[premove.from], ...PREMOVE_STYLE };
+      styles[premove.to] = { ...styles[premove.to], ...PREMOVE_STYLE };
     }
+    if (myTurn) addMoveHints(styles, chess, selected);
+    else if (premoveMode && myColor) addPremoveHints(styles, fen, selected, myColor);
     return styles;
-  }, [chess, selected, state?.lastMove, optimisticFen]);
+  }, [chess, fen, selected, state?.lastMove, optimisticFen, premove, myTurn, premoveMode, myColor]);
 
   const drawAction = (action: 'offer' | 'accept' | 'decline') => void request('game:draw', { gameId, action });
   const resign = async () => { setConfirmResign(false); await request('game:resign', { gameId }); };
@@ -213,7 +270,7 @@ export default function OnlineGame() {
           <PlayerBar seat={seat(topColor)} color={topColor} ms={clockMs(topColor)} active={state.clock.running === topColor} isMe={myColor === topColor} />
           <ResizableBoard
             storageId="online"
-            reserveHeight={240}
+            reserveBelow={56}
             overlay={pendingPromotion ? (
               <PromotionPicker
                 color={pendingPromotion.color}
@@ -230,10 +287,15 @@ export default function OnlineGame() {
               animationDurationInMs: 150,
               showAnimations: true,
               dragActivationDistance: 2,
-              allowDragging: myTurn && !pendingPromotion,
-              canDragPiece: ({ piece }: { piece: { pieceType: string } }) => myTurn && piece.pieceType[0] === myColor,
-              onPieceDrop: ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => (targetSquare ? tryMove(sourceSquare, targetSquare) : false),
+              allowDragging: canPlay && !pendingPromotion && canDragWith(prefs.moveMode),
+              canDragPiece: ({ piece }: { piece: { pieceType: string } }) => (myTurn || premoveMode) && piece.pieceType[0] === myColor,
+              onPieceDrag: ({ square }: { square: string | null }) => setSelected(square),
+              onPieceDrop: ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => {
+                setSelected(null);
+                return targetSquare ? tryMove(sourceSquare, targetSquare) === 'played' : false;
+              },
               onSquareClick,
+              onSquareRightClick: cancelPremove,
               squareStyles,
               draggingPieceStyle: { filter: 'drop-shadow(0 10px 12px rgba(0,0,0,.38))', transform: 'scale(1.07)' },
               draggingPieceGhostStyle: { opacity: 0.22 },
@@ -262,7 +324,7 @@ export default function OnlineGame() {
             )}
             {state.status === 'playing' && myColor && (
               <div className={`mt-3 rounded-lg px-3 py-2 text-center text-sm font-semibold ${myTurn ? 'bg-[#7FA650]/15 text-[#b7d798]' : 'bg-white/[0.04] text-[#999]'}`}>
-                {myTurn ? 'Đến lượt bạn' : 'Đang chờ đối thủ đi…'}
+                {myTurn ? 'Đến lượt bạn' : premove ? `Premove ${premove.from}→${premove.to} · chuột phải để hủy` : 'Đang chờ đối thủ đi…'}
               </div>
             )}
           </div>

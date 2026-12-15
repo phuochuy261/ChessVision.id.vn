@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Chess, type Square } from 'chess.js';
 import { Chessboard, defaultPieces, type Arrow } from 'react-chessboard';
@@ -8,6 +8,9 @@ import PromotionPicker from '../components/chess/PromotionPicker';
 import { api, getErrorMessage } from '../lib/api';
 import { requiresPromotion, type PendingPromotion, type PromotionPiece } from '../lib/promotion';
 import { useEngine } from '../context/EngineContext';
+import { canClickWith, canDragWith, useBoardPrefs } from '../lib/boardPrefs';
+import { addMoveHints } from '../lib/moveHints';
+import { playMoveSound, playSound } from '../lib/sound';
 
 type Mode = 'computer' | 'practice' | 'two-player';
 
@@ -66,6 +69,8 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
   const [predictingFen, setPredictingFen] = useState(false);
   const [fenMessage, setFenMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const initialFenRef = useRef(chessRef.current.fen());
+  const boardPrefs = useBoardPrefs();
+  const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
 
   const updatePosition = () => {
     const chess = chessRef.current;
@@ -77,6 +82,8 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
 
   const commitMove = (move: { from: string; to: string; promotion?: string; san: string }) => {
     const entry: TimelineMove = { uci: `${move.from}${move.to}${move.promotion || ''}`, san: move.san };
+    playMoveSound(move.san);
+    setSelectedSquare(null);
     const next = [...timelineRef.current.slice(0, timelineIndexRef.current), entry];
     timelineRef.current = next;
     timelineIndexRef.current = next.length;
@@ -148,7 +155,7 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
       if (!uci || chessRef.current.fen() !== positionFen) return;
       const move = chessRef.current.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' });
       if (move) commitMove(move);
-      updatePosition();
+      if (updatePosition()) window.setTimeout(() => playSound('end'), 250);
     } finally {
       setThinking(false);
     }
@@ -181,10 +188,50 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
     }
   };
 
+  /** The side the user may move right now (vs computer: only White). */
+  const canMovePieceOn = (square: string) => {
+    const chess = chessRef.current;
+    if (setupMode || chess.isGameOver() || thinking || pendingPromotion) return false;
+    const piece = chess.get(square as Square);
+    if (!piece || piece.color !== chess.turn()) return false;
+    return !(mode === 'computer' && piece.color !== 'w');
+  };
+
+  // Click-to-move (Chess.com style): click a piece to see its moves, click a dot to play.
+  const onPlaySquareClick = ({ square }: { square: string }) => {
+    if (!canClickWith(boardPrefs.moveMode)) return;
+    if (selectedSquare && selectedSquare !== square) {
+      const legal = chessRef.current.moves({ square: selectedSquare as Square, verbose: true }).some((move) => move.to === square);
+      if (legal) {
+        const from = selectedSquare;
+        setSelectedSquare(null);
+        onPieceDrop({ sourceSquare: from, targetSquare: square });
+        return;
+      }
+    }
+    setSelectedSquare(selectedSquare !== square && canMovePieceOn(square) ? square : null);
+  };
+
+  const lastPlayed = timeline[timelineIndex - 1];
+  const playSquareStyles = useMemo(() => {
+    const styles: Record<string, CSSProperties> = {};
+    if (lastPlayed) {
+      styles[lastPlayed.uci.slice(0, 2)] = { backgroundColor: 'rgba(255, 214, 10, 0.38)' };
+      styles[lastPlayed.uci.slice(2, 4)] = { backgroundColor: 'rgba(255, 214, 10, 0.5)' };
+    }
+    const chess = new Chess(fen);
+    if (chess.inCheck()) {
+      const king = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn());
+      if (king) styles[king.square] = { ...styles[king.square], background: 'radial-gradient(circle, rgba(235,64,52,.9) 0%, rgba(235,64,52,.45) 45%, transparent 75%)' };
+    }
+    return addMoveHints(styles, chess, selectedSquare);
+  }, [fen, lastPlayed, selectedSquare]);
+
   const finishPlayerMove = (move: { from: string; to: string; promotion?: string; san: string }) => {
     const chess = chessRef.current;
     commitMove(move);
     const ending = updatePosition();
+    if (ending) window.setTimeout(() => playSound('end'), 250);
     if (mode === 'two-player' && autoFlip) {
       setBoardOrientation(chess.turn() === 'w' ? 'white' : 'black');
     } else if (!ending && mode === 'computer' && chess.turn() === 'b') {
@@ -729,151 +776,12 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
         </div>
         <div className="mt-auto rounded-xl border border-border-dark bg-bg-dark/40 p-3 text-xs leading-relaxed text-gray-500">Chọn chế độ hoặc xếp vị trí từ ảnh/FEN.</div>
       </aside>
-      <header className="mx-auto mb-4 flex max-w-[1100px] flex-wrap items-center justify-between gap-3">
-        <div>
-          <button onClick={() => navigate('/dashboard')} className="text-sm text-gray-400 hover:text-white cursor-pointer">← Dashboard</button>
-          <h1 className="mt-1 text-xl font-bold text-white">
-            {initialRecognitionMode ? 'Chơi từ bàn cờ đã nhận diện' : mode === 'computer' ? 'Đấu với Stockfish' : mode === 'two-player' ? 'Chơi 2 người Offline (Pass & Play)' : 'Tự luyện với Stockfish'}
-          </h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {!initialRecognitionMode && <div className="flex rounded-lg bg-bg-panel p-1 border border-border-dark xl:hidden">
-            <button
-              onClick={() => navigate('/play/computer')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-md transition-colors cursor-pointer ${mode === 'computer' ? 'bg-brand-primary text-bg-dark' : 'text-gray-400 hover:text-white'}`}
-            >
-              <Bot size={14} className="inline mr-1"/> Máy
-            </button>
-            <button
-              onClick={() => navigate('/play/practice')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-md transition-colors cursor-pointer ${mode === 'practice' ? 'bg-brand-primary text-bg-dark' : 'text-gray-400 hover:text-white'}`}
-            >
-              <Brain size={14} className="inline mr-1"/> Tự luyện
-            </button>
-            <button
-              onClick={() => navigate('/play/two-player')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-md transition-colors cursor-pointer ${mode === 'two-player' ? 'bg-brand-primary text-bg-dark' : 'text-gray-400 hover:text-white'}`}
-            >
-              <Users size={14} className="inline mr-1"/> 2 Người
-            </button>
-          </div>}
-
-          {(mode === 'practice' || !initialFenRef.current.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR')) && (
-            <button onClick={() => setStockfishOn((on) => !on)} className="rounded-lg bg-bg-panel-light px-3 py-2 text-sm font-bold text-white cursor-pointer border border-border-dark hover:bg-border-dark">
-              Gợi ý Stockfish: <Circle size={9} fill="currentColor" className={`ml-1 inline ${stockfishOn?'text-[#7FA650]':'text-[#777]'}`}/> {stockfishOn ? 'Bật' : 'Tắt'}
-            </button>
-          )}
-          {mode === 'computer' && engineSource === 'offline' && (
-            <select value={botLevel} onChange={(event) => setBotLevel(event.target.value)} aria-label="Mức sức mạnh Stockfish Native" className="rounded-lg bg-bg-panel-light px-3 py-2 text-sm font-bold text-white outline-none cursor-pointer">
-              {BOT_LEVELS.map((level) => <option key={level.id} value={level.id}>{level.name}</option>)}
-            </select>
-          )}
-          {mode === 'computer' && (
-            <div className={`rounded-lg border px-3 py-2 text-sm font-bold ${engineSource==='online'?'border-sky-400/25 bg-sky-500/10 text-sky-200':'border-[#7FA650]/30 bg-[#7FA650]/10 text-[#b9d59a]'}`} title="Elo chỉ là mức ước tính; sức mạnh thực tế phụ thuộc độ sâu, thời gian suy nghĩ và phần cứng máy chủ hoặc thiết bị">
-              {engineSource==='online'
-                ? 'Cloud · Elo ước tính 3200+'
-                : `Native · Elo ${BOT_LEVELS.find(level=>level.id===botLevel)?.name.match(/(?:~)?\d+\+?/)?.[0]||'ước tính'}`}
-            </div>
-          )}
-          {mode !== 'two-player' && (
-            <select
-              value={engineSource}
-              onChange={(e) => {
-                const val = e.target.value as 'offline' | 'online';
-                setEngineSource(val);
-              }}
-              className="rounded-lg bg-bg-panel-light px-3 py-2 text-sm font-bold text-white outline-none cursor-pointer"
-            >
-              <option value="offline">Stockfish 18 Native (AVX-VNNI)</option>
-              <option value="online">Chessify Stockfish Cloud (~3200+)</option>
-            </select>
-          )}
-          <button onClick={reset} className="rounded-lg bg-brand-primary px-3 py-2 text-sm font-bold text-bg-dark cursor-pointer">Ván mới</button>
-          <button onClick={enterSetup} className="rounded-lg bg-bg-panel-light px-3 py-2 text-sm font-bold text-white cursor-pointer">Xếp bàn cờ</button>
-        </div>
-      </header>
-
-      {/* FEN Input & AI Image Upload Bar */}
-      <div className="mx-auto mb-4 max-w-[1100px] rounded-2xl border border-white/[0.08] bg-[#202020] p-4 shadow-lg">
-        <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
-          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-            <span className="text-xs font-bold uppercase tracking-wider text-gray-400 whitespace-nowrap">Chuỗi FEN:</span>
-            <input
-              type="text"
-              value={inputFen}
-              onChange={(e) => setInputFen(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') applyFenString(inputFen); }}
-              placeholder="Dán chuỗi FEN (vd: r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3)..."
-              className="h-10 min-w-0 flex-1 rounded-xl border border-white/10 bg-[#181818] px-3 text-xs font-mono text-white placeholder-gray-600 outline-none transition focus:border-brand-primary/70 focus:ring-2 focus:ring-brand-primary/10"
-            />
-            <button
-              type="button"
-              onClick={() => applyFenString(inputFen)}
-              className="h-10 rounded-xl bg-brand-primary px-4 text-xs font-bold text-bg-dark transition hover:brightness-110 cursor-pointer whitespace-nowrap"
-            >
-              Áp dụng FEN
-            </button>
-          </div>
-
-            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-              <select
-                value={imageOrientation}
-                onChange={(e) => setImageOrientation(e.target.value as 'auto' | 'white' | 'black')}
-                disabled={predictingFen}
-                aria-label="Góc nhìn của ảnh bàn cờ"
-                className="h-10 min-w-0 rounded-xl border border-white/10 bg-[#181818] px-3 text-xs font-semibold text-gray-200 outline-none focus:border-brand-primary/70"
-              >
-                <option value="auto">Ảnh: Tự nhận diện hướng</option>
-                <option value="white">Ảnh: Trắng ở dưới</option>
-                <option value="black">Ảnh: Đen ở dưới</option>
-              </select>
-              <button
-                type="button"
-                onClick={() => void pasteImageFromClipboard()}
-                disabled={predictingFen}
-                title="Dán ảnh từ clipboard (Ctrl+V)"
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-xs font-bold text-gray-200 transition hover:border-white/20 hover:bg-white/[0.08] disabled:opacity-50 cursor-pointer whitespace-nowrap"
-              >
-                <Clipboard size={14}/> Dán ảnh
-              </button>
-              <label className="relative inline-flex h-10 items-center gap-1.5 rounded-xl border border-brand-primary/40 bg-brand-primary/10 px-3 text-xs font-bold text-[#b9d59a] transition hover:bg-brand-primary/20 cursor-pointer whitespace-nowrap">
-              {predictingFen ? (
-                <>
-                  <span className="animate-spin text-sm">⏳</span>
-                  <span>AI đang phân tích ảnh...</span>
-                </>
-              ) : (
-                <>
-                  <Camera size={14}/>
-                  <span>Upload ảnh bàn cờ</span>
-                </>
-              )}
-              <input
-                type="file"
-                accept="image/*"
-                disabled={predictingFen}
-                onChange={handleImageUpload}
-                className="hidden"
-              />
-            </label>
-          </div>
-        </div>
-
-        {fenMessage && (
-          <div className={`mt-2 rounded-md px-3 py-1.5 text-xs font-semibold flex items-center justify-between transition-all ${
-            fenMessage.type === 'success' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-red-500/20 text-red-300 border border-red-500/30'
-          }`}>
-            <span>{fenMessage.text}</span>
-            <button onClick={() => setFenMessage(null)} className="ml-2 text-gray-400 hover:text-white cursor-pointer">✕</button>
-          </div>
-        )}
-      </div>
 
       <main className="mx-auto flex max-w-[1400px] flex-wrap items-start justify-center gap-4">
         <div className="flex min-w-0 flex-col">
           <ResizableBoard
             storageId="play"
-            reserveHeight={310}
+            reserveBelow={56}
             overlay={pendingPromotion ? (
               <PromotionPicker
                 color={pendingPromotion.color}
@@ -893,9 +801,12 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
               draggingPieceStyle: { filter: 'drop-shadow(0 10px 12px rgba(0,0,0,.38))', transform: 'scale(1.07)' },
               draggingPieceGhostStyle: { opacity: 0.22 },
               dropSquareStyle: { boxShadow: 'inset 0 0 0 4px rgba(127,166,80,.72)' },
-              allowDragging: !pendingPromotion && !thinking,
-              onPieceDrop: setupMode ? onSetupDrop : onPieceDrop,
-              onSquareClick: setupMode ? ({ square }: { square: string }) => placeSetupPiece(square) : undefined,
+              allowDragging: !pendingPromotion && !thinking && (setupMode || canDragWith(boardPrefs.moveMode)),
+              canDragPiece: setupMode ? undefined : ({ square }: { square: string | null }) => Boolean(square && canMovePieceOn(square)),
+              onPieceDrag: setupMode ? undefined : ({ square }: { square: string | null }) => setSelectedSquare(square && canMovePieceOn(square) ? square : null),
+              onPieceDrop: setupMode ? onSetupDrop : (args: { sourceSquare: string; targetSquare: string | null }) => { setSelectedSquare(null); return onPieceDrop(args); },
+              onSquareClick: setupMode ? ({ square }: { square: string }) => placeSetupPiece(square) : onPlaySquareClick,
+              squareStyles: setupMode ? undefined : playSquareStyles,
               arrows: setupMode || pendingPromotion ? [] : arrows,
               boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1', gap: 0 },
               darkSquareStyle: { backgroundColor: '#769656' },
@@ -924,6 +835,69 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
 
         <aside className="flex w-full min-w-[280px] max-w-[440px] flex-1 flex-col justify-between rounded-xl border border-border-dark bg-bg-panel p-4">
           <div>
+            <header className="mb-4 flex flex-col gap-3 border-b border-border-dark/60 pb-4">
+              <div>
+                <button onClick={() => navigate('/dashboard')} className="text-sm text-gray-400 hover:text-white cursor-pointer">← Dashboard</button>
+                <h1 className="mt-0.5 text-lg font-bold text-white">
+                  {initialRecognitionMode ? 'Chơi từ bàn cờ đã nhận diện' : mode === 'computer' ? 'Đấu với Stockfish' : mode === 'two-player' ? 'Chơi 2 người Offline (Pass & Play)' : 'Tự luyện với Stockfish'}
+                </h1>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {!initialRecognitionMode && <div className="flex rounded-lg bg-bg-panel p-1 border border-border-dark ">
+                  <button
+                    onClick={() => navigate('/play/computer')}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-md transition-colors cursor-pointer ${mode === 'computer' ? 'bg-brand-primary text-bg-dark' : 'text-gray-400 hover:text-white'}`}
+                  >
+                    <Bot size={14} className="inline mr-1"/> Máy
+                  </button>
+                  <button
+                    onClick={() => navigate('/play/practice')}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-md transition-colors cursor-pointer ${mode === 'practice' ? 'bg-brand-primary text-bg-dark' : 'text-gray-400 hover:text-white'}`}
+                  >
+                    <Brain size={14} className="inline mr-1"/> Tự luyện
+                  </button>
+                  <button
+                    onClick={() => navigate('/play/two-player')}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-md transition-colors cursor-pointer ${mode === 'two-player' ? 'bg-brand-primary text-bg-dark' : 'text-gray-400 hover:text-white'}`}
+                  >
+                    <Users size={14} className="inline mr-1"/> 2 Người
+                  </button>
+                </div>}
+
+                {(mode === 'practice' || !initialFenRef.current.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR')) && (
+                  <button onClick={() => setStockfishOn((on) => !on)} className="rounded-lg bg-bg-panel-light px-3 py-2 text-sm font-bold text-white cursor-pointer border border-border-dark hover:bg-border-dark">
+                    Gợi ý Stockfish: <Circle size={9} fill="currentColor" className={`ml-1 inline ${stockfishOn?'text-[#7FA650]':'text-[#777]'}`}/> {stockfishOn ? 'Bật' : 'Tắt'}
+                  </button>
+                )}
+                {mode === 'computer' && engineSource === 'offline' && (
+                  <select value={botLevel} onChange={(event) => setBotLevel(event.target.value)} aria-label="Mức sức mạnh Stockfish Native" className="rounded-lg bg-bg-panel-light px-3 py-2 text-sm font-bold text-white outline-none cursor-pointer">
+                    {BOT_LEVELS.map((level) => <option key={level.id} value={level.id}>{level.name}</option>)}
+                  </select>
+                )}
+                {mode === 'computer' && (
+                  <div className={`rounded-lg border px-3 py-2 text-sm font-bold ${engineSource==='online'?'border-sky-400/25 bg-sky-500/10 text-sky-200':'border-[#7FA650]/30 bg-[#7FA650]/10 text-[#b9d59a]'}`} title="Elo chỉ là mức ước tính; sức mạnh thực tế phụ thuộc độ sâu, thời gian suy nghĩ và phần cứng máy chủ hoặc thiết bị">
+                    {engineSource==='online'
+                      ? 'Cloud · Elo ước tính 3200+'
+                      : `Native · Elo ${BOT_LEVELS.find(level=>level.id===botLevel)?.name.match(/(?:~)?\d+\+?/)?.[0]||'ước tính'}`}
+                  </div>
+                )}
+                {mode !== 'two-player' && (
+                  <select
+                    value={engineSource}
+                    onChange={(e) => {
+                      const val = e.target.value as 'offline' | 'online';
+                      setEngineSource(val);
+                    }}
+                    className="rounded-lg bg-bg-panel-light px-3 py-2 text-sm font-bold text-white outline-none cursor-pointer"
+                  >
+                    <option value="offline">Stockfish 18 Native (AVX-VNNI)</option>
+                    <option value="online">Chessify Stockfish Cloud (~3200+)</option>
+                  </select>
+                )}
+                <button onClick={reset} className="rounded-lg bg-brand-primary px-3 py-2 text-sm font-bold text-bg-dark cursor-pointer">Ván mới</button>
+                <button onClick={enterSetup} className="rounded-lg bg-bg-panel-light px-3 py-2 text-sm font-bold text-white cursor-pointer">Xếp bàn cờ</button>
+              </div>
+            </header>
             <div className="text-xs uppercase text-gray-500 font-semibold tracking-wider">Trạng thái</div>
             <div className="mt-1 text-lg font-bold text-white flex items-center justify-between">
               <span>{thinking ? 'Stockfish đang suy nghĩ…' : status}</span>
@@ -959,6 +933,81 @@ export default function PlayChess({ initialRecognitionMode = false }: { initialR
                 <div className="mt-1 text-xs text-gray-300">{status}</div>
               </div>
             )}
+      {/* FEN Input & AI Image Upload Bar */}
+            <div className="mt-4 rounded-lg border border-border-dark bg-bg-dark/40 p-3">
+              <div className="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500">Nhập thế cờ từ FEN hoặc ảnh</div>
+              <div className="grid gap-2">
+                <div className="flex min-w-0 gap-2">
+                  <input
+                    type="text"
+                    value={inputFen}
+                    onChange={(e) => setInputFen(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') applyFenString(inputFen); }}
+                    placeholder="Dán chuỗi FEN rồi Enter…"
+                    className="h-10 min-w-0 flex-1 rounded-xl border border-white/10 bg-[#181818] px-3 text-xs font-mono text-white placeholder-gray-600 outline-none transition focus:border-brand-primary/70 focus:ring-2 focus:ring-brand-primary/10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => applyFenString(inputFen)}
+                    className="h-10 rounded-xl bg-brand-primary px-4 text-xs font-bold text-bg-dark transition hover:brightness-110 cursor-pointer whitespace-nowrap"
+                  >
+                    Áp dụng
+                  </button>
+                </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={imageOrientation}
+                      onChange={(e) => setImageOrientation(e.target.value as 'auto' | 'white' | 'black')}
+                      disabled={predictingFen}
+                      aria-label="Góc nhìn của ảnh bàn cờ"
+                      className="h-10 min-w-0 rounded-xl border border-white/10 bg-[#181818] px-3 text-xs font-semibold text-gray-200 outline-none focus:border-brand-primary/70"
+                    >
+                      <option value="auto">Ảnh: Tự nhận diện hướng</option>
+                      <option value="white">Ảnh: Trắng ở dưới</option>
+                      <option value="black">Ảnh: Đen ở dưới</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => void pasteImageFromClipboard()}
+                      disabled={predictingFen}
+                      title="Dán ảnh từ clipboard (Ctrl+V)"
+                      className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-xs font-bold text-gray-200 transition hover:border-white/20 hover:bg-white/[0.08] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    >
+                      <Clipboard size={14}/> Dán ảnh
+                    </button>
+                    <label className="relative inline-flex h-10 items-center gap-1.5 rounded-xl border border-brand-primary/40 bg-brand-primary/10 px-3 text-xs font-bold text-[#b9d59a] transition hover:bg-brand-primary/20 cursor-pointer whitespace-nowrap">
+                    {predictingFen ? (
+                      <>
+                        <span className="animate-spin text-sm">⏳</span>
+                        <span>AI đang phân tích ảnh...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Camera size={14}/>
+                        <span>Upload ảnh bàn cờ</span>
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={predictingFen}
+                      onChange={handleImageUpload}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {fenMessage && (
+                <div className={`mt-2 rounded-md px-3 py-1.5 text-xs font-semibold flex items-center justify-between transition-all ${
+                  fenMessage.type === 'success' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-red-500/20 text-red-300 border border-red-500/30'
+                }`}>
+                  <span>{fenMessage.text}</span>
+                  <button onClick={() => setFenMessage(null)} className="ml-2 text-gray-400 hover:text-white cursor-pointer">✕</button>
+                </div>
+              )}
+            </div>
           </div>
 
           {!initialFenRef.current.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR') ? (

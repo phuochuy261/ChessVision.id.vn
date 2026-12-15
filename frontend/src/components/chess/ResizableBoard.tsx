@@ -8,6 +8,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
  * board the same physical size on screen while the rest of the page zooms.
  * A size chosen by dragging is remembered per board (localStorage).
  * Double-click the handle (or press Home) to go back to the automatic size.
+ *
+ * The automatic size (like Lichess) fills the window height from where the board
+ * starts down to the bottom of the viewport, minus `reserveBelow` for whatever
+ * sits under the board, so the whole board is visible as soon as the page opens.
  */
 
 const MIN_CSS = 200;
@@ -32,8 +36,8 @@ interface ResizableBoardProps {
   defaultMax?: number;
   /** Horizontal space next to the board inside the same row (e.g. an eval bar). */
   reserveWidth?: number;
-  /** Vertical space to keep free below/above the board (controls, header). */
-  reserveHeight?: number;
+  /** Height of the content directly under the board that should stay on screen (player bar, buttons). */
+  reserveBelow?: number;
   className?: string;
   /** Rendered over the board, outside the scaled area (e.g. promotion picker). */
   overlay?: ReactNode;
@@ -42,9 +46,9 @@ interface ResizableBoardProps {
 export default function ResizableBoard({
   storageId,
   children,
-  defaultMax = 640,
+  defaultMax = 720,
   reserveWidth = 0,
-  reserveHeight = 190,
+  reserveBelow = 16,
   className = '',
   overlay,
 }: ResizableBoardProps) {
@@ -71,9 +75,13 @@ export default function ResizableBoard({
   }, [availableWidth, reserveWidth]);
 
   const computeAuto = useCallback(() => {
-    const css = Math.min(defaultMax, availableWidth() - reserveWidth, window.innerHeight - 64 - reserveHeight);
+    const rect = wrapperRef.current?.getBoundingClientRect();
+    // Distance from the top of the document, so a scrolled page measures the same.
+    const top = rect ? rect.top + window.scrollY : 140;
+    const fitHeight = window.innerHeight - top - reserveBelow - 12;
+    const css = Math.min(defaultMax, availableWidth() - reserveWidth, Math.max(fitHeight, 320));
     return Math.max(MIN_CSS, Math.floor(css)) * dpr();
-  }, [availableWidth, defaultMax, reserveWidth, reserveHeight]);
+  }, [availableWidth, defaultMax, reserveWidth, reserveBelow]);
 
   useLayoutEffect(() => {
     setAutoDevicePx(computeAuto());

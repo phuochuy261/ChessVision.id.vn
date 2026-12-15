@@ -31,7 +31,7 @@ export default function Sidebar({ mobileOpen, onMobileClose, collapsed, onCollap
       <div className="mb-3 flex items-center justify-between px-2"><span className={`text-[10px] font-semibold uppercase tracking-[.16em] text-[#666] ${collapsed?'hidden':''}`}>Không gian làm việc</span><button onClick={onMobileClose} className="rounded-lg p-1.5 text-[#777] hover:bg-white/[0.06] hover:text-white lg:hidden"><X size={18}/></button></div>
       <nav className="space-y-1">{menu(items)}</nav>
       <div className="my-4 border-t border-white/[0.07]"/>
-      <nav className="space-y-1">{menu(isGuest ? secondary.filter(item => item.to !== '/settings') : secondary)}</nav>
+      <nav className="space-y-1">{menu(secondary)}</nav>
       <div className="mt-auto space-y-2">
         <div className={`rounded-xl border border-[#7FA650]/20 bg-[#181818] p-3 ${collapsed?'hidden':''}`}><div className="flex items-center gap-2 text-xs font-semibold text-white"><BarChart3 size={15} className="text-[#7FA650]"/>{engineSource === 'offline' ? 'Stockfish 18 Native' : 'Cloud Evaluation'}</div><div className="mt-1 flex items-center gap-1.5 text-[10px] text-[#8fad70]"><span className="h-1.5 w-1.5 rounded-full bg-[#7FA650]"/>{engineSource === 'offline' ? 'Đang xử lý trên thiết bị' : 'Đã kết nối máy chủ Cloud'}</div></div>
         {isGuest
