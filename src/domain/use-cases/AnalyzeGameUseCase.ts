@@ -167,8 +167,10 @@ export class AnalyzeGameUseCase {
         const secondLineWinChance = secondLineWhiteCp != null ? playerWinPercent(secondLineWhiteCp, color) : null;
         // "Great": the only good move — the engine's second choice loses ≥ 10% expected points
         // (an Inaccuracy or worse) and the position was not already decided.
-        const isOnlyMove = isExactBest && secondLineWinChance != null &&
-          chanceBefore - secondLineWinChance >= 10.0 && chanceBefore > 15.0 && secondLineWinChance < 85.0;
+        const isOnlyMove = isExactBest && !isObviousMove(move.fenBefore, playedUci, color, parsedByPly.get(move.ply - 1)) &&
+          secondLineWinChance != null &&
+          chanceBefore - secondLineWinChance >= 10.0 && chanceBefore > 15.0 && chanceBefore <= 90.0 &&
+          secondLineWinChance < 85.0;
 
         const isBook = isBookMove(gameSan, move.ply) && winPercentLoss <= 2.0;
 
@@ -182,10 +184,10 @@ export class AnalyzeGameUseCase {
           blackMoveAccuracies.push(perMoveAccuracy);
         }
 
-        const sacrificeCandidate = Boolean(parsedMove && isNearBest && (
-          isSacrificialMove(move.fenBefore, move.fenAfter, playedUci, color) ||
-          hasSacrificeInPv(move.fenBefore, beforeEval.pv, playedUci, color)
-        ));
+        // Chess.com: Brilliant needs a real piece sacrifice made by this move
+        // (not a pawn, not a trade, not a temporary exchange deep in the line).
+        const sacrificeCandidate = Boolean(parsedMove && isNearBest &&
+          isSacrificialMove(move.fenBefore, move.fenAfter, playedUci, color));
         let isBrilliant = false;
         let verifiedBefore = beforeEval;
         if (sacrificeCandidate) {
@@ -195,10 +197,11 @@ export class AnalyzeGameUseCase {
           const verifiedChanceAfter = playerWinPercent(toWhiteCentipawns(verifiedAfter.score, sideAfter), color);
           const beforeNotAlreadyWon = chanceBefore < 88.0;
           const verifiedWinLoss = Math.max(0, chanceBefore - verifiedChanceAfter);
-          const tacticalCompensation = materialGainAlongPv(move.fenBefore, verifiedBefore.pv, color) >= 2;
           const fairExchange = detectsFairExchange(move.fenBefore, playedUci, verifiedAfter.pv, color);
           const sacrificeNotLosing = verifiedChanceAfter >= 40.0 && verifiedWinLoss <= 2.5;
-          isBrilliant = !isBook && verifiedBest && sacrificeNotLosing && beforeNotAlreadyWon && !fairExchange && tacticalCompensation;
+          // Chess.com definition: a good piece sacrifice that is the best move, is not
+          // just a trade, and leaves you fine — no extra material-gain requirement.
+          isBrilliant = !isBook && verifiedBest && sacrificeNotLosing && beforeNotAlreadyWon && !fairExchange;
         }
 
         const opponentHasMate = createsForcedMateForOpponent;
@@ -316,15 +319,60 @@ function isSacrificialMove(
     const moved = before.get(from);
     const piece = chess.get(target);
     if (!moved || !piece || piece.color !== color || moved.type === "k") return false;
-    const opponent = color === "w" ? "b" : "w";
-    const isHanging = chess.isAttacked(target, opponent);
-    const isExchangeSacrifice = moved.type === "r" || moved.type === "q" || moved.type === "b" || moved.type === "n";
-    // Chess.com's public definition focuses on a good piece/exchange sacrifice;
-    // ordinary opening pawn gambits are therefore not Brilliant by themselves.
-    return isHanging && isExchangeSacrifice;
+    const capturedValue = MATERIAL_VALUE[before.get(target)?.type || ""] || 0;
+
+    // 1) The moved piece itself is given away (and it was not just a trade).
+    if (moved.type !== "p" && capturedValue < MATERIAL_VALUE[moved.type] && isHanging(chess, target, color)) return true;
+
+    // 2) The move leaves another piece (knight or more) newly en prise,
+    //    e.g. Légal's mate: Nxe5 lets the queen be taken.
+    for (const row of chess.board()) {
+      for (const piece of row) {
+        if (!piece || piece.color !== color || piece.square === target) continue;
+        if (piece.type === "p" || piece.type === "k") continue;
+        if (MATERIAL_VALUE[piece.type] <= capturedValue) continue;
+        if (isHanging(chess, piece.square, color) && !isHanging(before, piece.square, color)) return true;
+      }
+    }
+    return false;
   } catch {
     return false;
   }
+}
+
+/**
+ * Moves anyone would find, which Chess.com does not call "Great" even when
+ * they are the only good move: the only legal move, saving a piece that is
+ * under attack, or recapturing on the square just captured on.
+ */
+function isObviousMove(
+  fenBefore: string,
+  playedUci: string,
+  color: "w" | "b",
+  previous?: { uci?: string; notation?: string }
+): boolean {
+  try {
+    const { Chess } = require("chess.js") as typeof import("chess.js");
+    const chess = new Chess(fenBefore);
+    if (chess.moves().length === 1) return true;
+    const from = playedUci.slice(0, 2) as import("chess.js").Square;
+    if (isHanging(chess, from, color)) return true;
+    const to = playedUci.slice(2, 4);
+    return Boolean(previous?.notation?.includes("x") && previous.uci?.slice(2, 4) === to);
+  } catch {
+    return false;
+  }
+}
+
+/** A piece of `color` on `square` can be won: attacked by a cheaper piece, or attacked and undefended. */
+function isHanging(chess: import("chess.js").Chess, square: import("chess.js").Square, color: "w" | "b"): boolean {
+  const piece = chess.get(square);
+  if (!piece || piece.color !== color) return false;
+  const opponent = color === "w" ? "b" : "w";
+  const attackers = chess.attackers(square, opponent);
+  if (!attackers.length) return false;
+  const cheapest = Math.min(...attackers.map((sq) => MATERIAL_VALUE[chess.get(sq)?.type || ""] ?? 0));
+  return cheapest < MATERIAL_VALUE[piece.type] || chess.attackers(square, color).length === 0;
 }
 
 function lineExpectation(
@@ -362,51 +410,6 @@ function materialBalance(chess: import("chess.js").Chess, color: "w" | "b"): num
     }
   }
   return own - opponent;
-}
-
-function materialGainAlongPv(fen: string, pv: string[], color: "w" | "b"): number {
-  try {
-    const { Chess } = require("chess.js") as typeof import("chess.js");
-    const chess = new Chess(fen);
-    const initial = materialBalance(chess, color);
-    let bestGain = 0;
-    for (const uci of pv.slice(0, 12)) {
-      const move = chess.move({
-        from: uci.slice(0, 2) as import("chess.js").Square,
-        to: uci.slice(2, 4) as import("chess.js").Square,
-        promotion: uci.length > 4 ? uci[4] : undefined,
-      });
-      if (!move) break;
-      bestGain = Math.max(bestGain, materialBalance(chess, color) - initial);
-    }
-    return bestGain;
-  } catch {
-    return 0;
-  }
-}
-
-function hasSacrificeInPv(fen: string, pv: string[], playedUci: string, color: "w" | "b"): boolean {
-  try {
-    if (!pv[0] || pv[0].toLowerCase() !== playedUci) return false;
-    const { Chess } = require("chess.js") as typeof import("chess.js");
-    const chess = new Chess(fen);
-    const initial = materialBalance(chess, color);
-    for (const uci of pv.slice(0, 8)) {
-      const from = uci.slice(0, 2) as import("chess.js").Square;
-      const to = uci.slice(2, 4) as import("chess.js").Square;
-      const moving = chess.get(from);
-      const move = chess.move({ from, to, promotion: uci.length > 4 ? uci[4] : undefined });
-      if (!move) break;
-      if (moving?.color === color && moving.type !== "p" && moving.type !== "k" && uci === pv[0]) {
-        const opponent = color === "w" ? "b" : "w";
-        if (chess.isAttacked(to, opponent)) return true;
-      }
-      if (materialBalance(chess, color) <= initial - 2) return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
 }
 
 function detectsFairExchange(
