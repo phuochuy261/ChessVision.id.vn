@@ -317,15 +317,15 @@ export default function GameAnalysis() {
 
   return (
     <div className="ui-fade-in flex flex-col">
-      <header className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#232323] px-3 py-2">
-        <div className="flex flex-wrap items-center gap-3">
+      <header className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#232323] px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
           <button
             onClick={() => navigate(-1)}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-bg-panel-light hover:bg-border-dark text-white text-sm font-bold transition-all border border-border-dark cursor-pointer shadow-sm hover:scale-[1.02]"
             title="Quay lại màn hình trước"
           >
             <span>←</span>
-            <span>Quay lại</span>
+            <span className="hidden sm:inline">Quay lại</span>
           </button>
           <button
             onClick={() => navigate('/dashboard')}
@@ -333,18 +333,18 @@ export default function GameAnalysis() {
             title="Trở về Dashboard"
           >
             <Home size={15}/>
-            <span>Dashboard</span>
+            <span className="hidden xl:inline">Dashboard</span>
           </button>
           <div className="h-6 w-px bg-border-dark mx-1 hidden sm:block" />
           <div className="text-white font-bold text-lg m-0 flex items-center gap-2">
             <span>Game Review</span>
             <span className="text-gray-400 font-normal text-sm">{game.result}</span>
           </div>
-          <div className="rounded-lg border border-border-dark bg-bg-panel-light px-3 py-1.5 text-xs">
+          <div className="min-w-0 truncate rounded-lg border border-border-dark bg-bg-panel-light px-3 py-1.5 text-xs" title={opening}>
             <span className="text-gray-500">Khai cuộc: </span>
             <span className="font-semibold text-white">{opening}</span>
           </div>
-          <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs flex items-center gap-1.5">
+          <div className="hidden 2xl:flex rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs items-center gap-1.5">
             <Bot size={14} className="text-gray-400"/><span className="text-gray-400">Engine:</span>
             <span className="font-bold text-sky-300">
               {game.engineSource === 'online'
@@ -353,7 +353,7 @@ export default function GameAnalysis() {
             </span>
           </div>
         </div>
-        <div className="text-xs text-gray-400 font-medium">
+        <div className="hidden shrink-0 text-xs text-gray-400 font-medium 2xl:block">
           Phím ← → để lật nước • Xanh lá: nước đi • Xanh dương: gợi ý engine
         </div>
       </header>
@@ -385,7 +385,7 @@ export default function GameAnalysis() {
               <ResizableBoard
                 storageId="analysis"
                 reserveWidth={84}
-                reserveBelow={72}
+                reserveBelow={44}
                 overlay={<>{(showExplanation || showBestMove) && (
                   <button
                     type="button"
