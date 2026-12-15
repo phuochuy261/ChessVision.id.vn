@@ -205,7 +205,11 @@ export default function GameAnalysis() {
 
   const evalSource = currentMove ?? null;
   const barPercent = evalToBarPercent(evalSource?.analysis);
-  const evalText = formatEvalText(evalSource?.analysis);
+  const isMatePosition = useMemo(() => {
+    try { return currentMove ? new Chess(currentMove.fenAfter).isCheckmate() : false; } catch { return false; }
+  }, [currentMove]);
+  // After checkmate show the result (like Chess.com) instead of "M1".
+  const evalText = isMatePosition && currentMove ? (currentMove.color === 'w' ? '1-0' : '0-1') : formatEvalText(evalSource?.analysis);
   const qMeta = qualityMeta(currentMove?.analysis?.moveQuality);
   const arrows = useMemo(
     () => freeMode
@@ -843,7 +847,7 @@ const MOVE_DEFINITIONS = [
   ['🟢!! Brilliant (Thiên tài)', 'Nước đi THÍ QUÂN được Stockfish kiểm chứng là lựa chọn tốt nhất (Win% không bị giảm) trong thế trận cân bằng/căng thẳng/yếu.'],
   ['🔵! Great Move (Tuyệt vời)', 'Nước đi DUY NHẤT trên bàn cờ giữ được lợi thế hoặc cứu vãn ván đấu (tất cả nước đi khác làm sụt giảm Eval nặng).'],
   ['⭐️ Best Move (Tốt nhất)', 'Lựa chọn tối ưu nhất theo gợi ý hàng đầu của Stockfish (Biến động Win% ≈ 0).'],
-  ['🟢 Excellent (Xuất sắc)', 'Nước đi mạnh, an toàn và duy trì vị thế (Độ giảm Win% < 2.5%).'],
+  ['🟢 Excellent (Xuất sắc)', 'Nước đi mạnh, an toàn và duy trì vị thế (Độ giảm Win% ≤ 2%).'],
   ['🟢 Good (Tốt)', 'Nước đi tốt, duy trì thế trận (Độ giảm Win% < 5.0%).'],
   ['🟡? Inaccuracy (Thiếu chính xác)', 'Sụt giảm từ 5% - 10% Win%. Mất nhẹ lợi thế hoặc bỏ lỡ cơ hội ép sân.'],
   ['🟠?! Mistake (Sai lầm)', 'Sụt giảm từ 10% - 20% Win%. Mất lợi thế rõ rệt hoặc trao thế chủ động cho đối thủ.'],

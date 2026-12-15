@@ -16,10 +16,12 @@ import {
   classifyMoveQuality,
   emptyQualityCounts,
   formatEvalDisplay,
+  gameAccuracy,
   incrementQuality,
   moveAccuracy,
   playerWinPercent,
   toWhiteCentipawns,
+  whiteWinPercent,
 } from "../../infrastructure/chess/moveQuality";
 import { InternalServerError } from "../errors/AppError";
 import { isBookMove } from "../../infrastructure/chess/openingBook";
@@ -75,6 +77,9 @@ export class AnalyzeGameUseCase {
     const whiteMoveAccuracies: number[] = [];
     const blackMoveAccuracies: number[] = [];
     const counts = emptyQualityCounts();
+    // White's win% at the start and after every ply, for game accuracy.
+    const whiteWinPercents: number[] = [];
+    let startColor: "w" | "b" = "w";
     const analysisRows: Array<{
       moveId: string;
       evalType: string;
@@ -143,17 +148,27 @@ export class AnalyzeGameUseCase {
         // Exact Win% calculation according to Win% = 1 / (1 + 10^(-Eval/4)) * 100%
         const chanceBefore = playerWinPercent(whiteBefore, color);
         const chanceAfter = playerWinPercent(whiteAfter, color);
+        if (whiteWinPercents.length === 0) {
+          startColor = color;
+          whiteWinPercents.push(whiteWinPercent(whiteBefore));
+        }
+        whiteWinPercents.push(whiteWinPercent(whiteAfter));
         const winPercentLoss = Math.max(0, chanceBefore - chanceAfter);
 
         const createsForcedMateForOpponent = afterEval.score.type === "mate" && afterEval.score.value < 0;
         const isExactBest = Boolean(bestUci) && playedUci === bestUci && !createsForcedMateForOpponent;
+        // Chess.com: "Best" is the engine's top move. A different move with the
+        // same evaluation (≤ 0.2% expected points, i.e. search noise) counts too.
+        const isBestMove = isExactBest || (winPercentLoss <= 0.2 && !createsForcedMateForOpponent);
         const isNearBest = isExactBest || (winPercentLoss <= 1.0 && !createsForcedMateForOpponent);
-        const isBestMove = isNearBest;
 
         const secondLineScore = beforeEval.lines[1]?.score;
         const secondLineWhiteCp = secondLineScore ? toWhiteCentipawns(secondLineScore, sideBefore) : null;
         const secondLineWinChance = secondLineWhiteCp != null ? playerWinPercent(secondLineWhiteCp, color) : null;
-        const isOnlyMove = isExactBest && secondLineWinChance != null && (chanceBefore - secondLineWinChance >= 12.0);
+        // "Great": the only good move — the engine's second choice loses ≥ 10% expected points
+        // (an Inaccuracy or worse) and the position was not already decided.
+        const isOnlyMove = isExactBest && secondLineWinChance != null &&
+          chanceBefore - secondLineWinChance >= 10.0 && chanceBefore > 15.0 && secondLineWinChance < 85.0;
 
         const isBook = isBookMove(gameSan, move.ply) && winPercentLoss <= 2.0;
 
@@ -201,9 +216,6 @@ export class AnalyzeGameUseCase {
           isOnlyMove,
           isBestMove,
           isMiss,
-          outcomeCollapsed,
-          chanceBefore,
-          chanceAfter,
         });
         const classificationReason = buildClassificationReason({
           quality,
@@ -255,9 +267,12 @@ export class AnalyzeGameUseCase {
     const avg = (arr: number[]) =>
       arr.length > 0 ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10 : 0;
 
-    const whiteAccuracy = averageAccuracy(whiteMoveAccuracies);
-    const blackAccuracy = averageAccuracy(blackMoveAccuracies);
-    const accuracy = averageAccuracy(allMoveAccuracies);
+    const sideAccuracy = gameAccuracy(whiteWinPercents, startColor);
+    const whiteAccuracy = sideAccuracy.white ?? averageAccuracy(whiteMoveAccuracies);
+    const blackAccuracy = sideAccuracy.black ?? averageAccuracy(blackMoveAccuracies);
+    const accuracy = whiteMoveAccuracies.length && blackMoveAccuracies.length
+      ? Math.round(((whiteAccuracy + blackAccuracy) / 2) * 10) / 10
+      : averageAccuracy(allMoveAccuracies);
 
     await this.statisticsRepository.create({
       gameId: saved.id,
