@@ -1,3 +1,4 @@
+import { BOARD_SQUARE_STYLES } from '../lib/boardThemes';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePageMeta } from '../lib/seo';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -30,7 +31,7 @@ const COLOR_LABEL: Record<ColorChoice, string> = { w: 'Trắng', b: 'Đen', rand
 function MiniBoard({ fen, orientation = 'white', size = 'w-36' }: { fen: string; orientation?: 'white' | 'black'; size?: string }) {
   return (
     <div className={`${size} shrink-0 overflow-hidden rounded-lg ring-1 ring-black/20`}>
-      <Chessboard options={{ id: `mini-${fen}`, position: fen, boardOrientation: orientation, allowDragging: false, showNotation: false, animationDurationInMs: 0, darkSquareStyle: { backgroundColor: '#769656' }, lightSquareStyle: { backgroundColor: '#eeeed2' }, boardStyle: { width: '100%', aspectRatio: '1 / 1' } }} />
+      <Chessboard options={{ id: `mini-${fen}`, position: fen, boardOrientation: orientation, allowDragging: false, showNotation: false, animationDurationInMs: 0, ...BOARD_SQUARE_STYLES, boardStyle: { width: '100%', aspectRatio: '1 / 1' } }} />
     </div>
   );
 }

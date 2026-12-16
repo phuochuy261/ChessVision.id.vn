@@ -54,7 +54,7 @@ export function MiniBoard({ fen, flipped = false }: { fen: string; flipped?: boo
   return (
     <div className="grid aspect-square w-full grid-cols-8 overflow-hidden rounded-md">
       {rows.flatMap((row, r) => row.map((cell, c) => (
-        <div key={`${r}-${c}`} className="relative" style={{ backgroundColor: (r + c) % 2 ? '#769656' : '#eeeed2' }}>
+        <div key={`${r}-${c}`} className="relative" style={{ backgroundColor: (r + c) % 2 ? 'var(--board-dark)' : 'var(--board-light)' }}>
           {cell && <PieceIcon code={cell} className="absolute inset-0" />}
         </div>
       )))}

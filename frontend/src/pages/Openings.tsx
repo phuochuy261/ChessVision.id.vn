@@ -1,3 +1,4 @@
+import { BOARD_SQUARE_STYLES } from '../lib/boardThemes';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import { Chessboard, type Arrow } from 'react-chessboard';
@@ -185,8 +186,7 @@ export default function Openings() {
             onSquareClick,
             arrows,
             squareStyles,
-            darkSquareStyle: { backgroundColor: '#769656' },
-            lightSquareStyle: { backgroundColor: '#eeeed2' },
+            ...BOARD_SQUARE_STYLES,
             boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1', borderRadius: 8, overflow: 'hidden' },
           }} />
           <div className="mt-3 flex items-center justify-center gap-1.5">

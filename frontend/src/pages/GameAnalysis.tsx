@@ -1,3 +1,4 @@
+import { BOARD_SQUARE_STYLES } from '../lib/boardThemes';
 import { canDragWith, useBoardPrefs } from '../lib/boardPrefs';
 import { playMoveSound, playSound } from '../lib/sound';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -444,8 +445,7 @@ export default function GameAnalysis() {
                   </div>
                 ),
                 boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1', gap: 0, alignContent: 'start', borderRadius: '3px', boxShadow: '0 8px 24px rgba(0,0,0,0.35)' },
-                darkSquareStyle: { backgroundColor: '#769656' },
-                lightSquareStyle: { backgroundColor: '#eeeed2' },
+                ...BOARD_SQUARE_STYLES,
               }}
             />
           </ResizableBoard>
@@ -501,7 +501,7 @@ export default function GameAnalysis() {
                 {currentMove.analysis && <QualityIcon quality={currentMove.analysis.moveQuality} className="mt-0.5 h-7 w-7 shrink-0" />}
                 <div className="min-w-0 flex-1">
                   <div className="text-[15px] font-semibold leading-6 text-white">
-                    <span style={{ color: QUALITY[currentMove.analysis?.moveQuality || '']?.color }}>{currentMove.moveNumber}{currentMove.color === 'w' ? '.' : '…'} {currentMove.notation}</span>
+                    <span style={{ color: textColor(QUALITY[currentMove.analysis?.moveQuality || '']?.color) }}>{currentMove.moveNumber}{currentMove.color === 'w' ? '.' : '…'} {currentMove.notation}</span>
                     <span className="text-[#ddd]"> {QUALITY[currentMove.analysis?.moveQuality || '']?.phrase ?? ''}</span>
                   </div>
                   <p className="mt-1 text-[13px] leading-5 text-[#aaa]">
@@ -560,7 +560,7 @@ export default function GameAnalysis() {
                   {[row.white, row.black].map((m, i) => m ? (
                     <button key={m.id} type="button" data-ply={m.ply} onClick={() => goPly(m.ply)}
                       className={`mx-0.5 my-0.5 flex items-center gap-1.5 rounded px-2 py-1 text-left transition cursor-pointer ${plyIndex === m.ply && !freeMode ? 'bg-white/[0.14] font-bold text-white' : 'hover:bg-white/[0.06]'}`}
-                      style={plyIndex === m.ply && !freeMode ? undefined : { color: LIST_COLOR.has(m.analysis?.moveQuality || '') ? QUALITY[m.analysis!.moveQuality].color : '#d4d4d4' }}>
+                      style={plyIndex === m.ply && !freeMode ? undefined : { color: LIST_COLOR.has(m.analysis?.moveQuality || '') ? textColor(QUALITY[m.analysis!.moveQuality].color) : 'var(--move-plain)' }}>
                       {LIST_ICON.has(m.analysis?.moveQuality || '') ? <QualityIcon quality={m.analysis!.moveQuality} className="h-4 w-4 shrink-0" /> : <span className="w-4 shrink-0" />}
                       {m.notation}
                     </button>
@@ -680,7 +680,7 @@ function ReviewSummary({ moves, engine }: { moves: MoveData[]; engine?: string |
         <span className="text-center text-[11px] text-[#777]">Đen</span>
         {QUALITY_ORDER.map((q) => (
           <Fragment key={q}>
-            <span className="py-0.5 font-medium" style={{ color: QUALITY[q].color }}>{QUALITY[q].label}</span>
+            <span className="py-0.5 font-medium" style={{ color: textColor(QUALITY[q].color) }}>{QUALITY[q].label}</span>
             <span className="text-center font-bold text-white">{count(q, 'w')}</span>
             <QualityIcon quality={q} className="mx-auto h-5 w-5" />
             <span className="text-center font-bold text-white">{count(q, 'b')}</span>
@@ -836,4 +836,9 @@ function cleanClassificationReason(move: MoveData): string {
     case 'Blunder': return `SAI LẦM NGHIÊM TRỌNG: Win% giảm ${lost}%; nước đi có thể treo quân hoặc làm đảo ngược cục diện.`;
     default: return `Duy trì vị thế tương đương với lựa chọn của Stockfish; Win% giảm ${lost}%.`;
   }
+}
+
+/** Quality colors are bright for dark surfaces; light themes darken them (see --quality-text in index.css). */
+function textColor(color?: string) {
+  return color ? `color-mix(in srgb, ${color} var(--quality-text, 100%), #000)` : undefined;
 }

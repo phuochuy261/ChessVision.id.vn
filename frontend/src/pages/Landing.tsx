@@ -1,3 +1,4 @@
+import { BOARD_SQUARE_STYLES } from '../lib/boardThemes';
 import { Link, useNavigate } from 'react-router-dom';
 import { Chessboard } from 'react-chessboard';
 import { BarChart3, Bot, Camera, Dices, Globe, LogIn, Moon, Sun, Swords, Trophy } from 'lucide-react';
@@ -81,7 +82,7 @@ export default function Landing() {
             {!signedIn && <p className="mt-3 text-xs text-[#777]">Không cần đăng ký — chơi ngay với tư cách khách. <Link to="/register" className="font-semibold text-[#a8ca82] hover:underline">Tạo tài khoản</Link> để lưu lịch sử.</p>}
           </div>
           <div className="mx-auto w-full max-w-[440px] overflow-hidden rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,.35)] ring-1 ring-white/10">
-            <Chessboard options={{ id: 'landing-board', position: HERO_FEN, allowDragging: false, animationDurationInMs: 0, darkSquareStyle: { backgroundColor: '#769656' }, lightSquareStyle: { backgroundColor: '#eeeed2' }, boardStyle: { width: '100%', aspectRatio: '1 / 1' } }} />
+            <Chessboard options={{ id: 'landing-board', position: HERO_FEN, allowDragging: false, animationDurationInMs: 0, ...BOARD_SQUARE_STYLES, boardStyle: { width: '100%', aspectRatio: '1 / 1' } }} />
           </div>
         </section>
 

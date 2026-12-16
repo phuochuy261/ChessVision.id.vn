@@ -18,8 +18,8 @@
   --color-bg-raised: #333333;
   --color-border-dark: #383838;
   
-  --color-board-light: #eeeed2;
-  --color-board-dark: #769656;
+  --color-board-light: var(--board-light);
+  --color-board-dark: var(--board-dark);
 }
 
 html, body, #root {
@@ -298,7 +298,7 @@ button:not(:disabled):active, [role="button"]:active { transform: scale(.975); }
    Themes. Each one recolors the design tokens (--color-*), so every
    bg-bg-*, border-border-dark and brand-primary utility follows it.
    ===================================================================== */
-html { --lt-page: #f3f5f0; --lt-panel: #ffffff; --lt-panel-2: #eef2ea; --lt-border: #e1e6dc; }
+html { --move-plain: #d4d4d4; --quality-text: 100%; --board-light: #eeeed2; --board-dark: #769656; --lt-page: #f3f5f0; --lt-panel: #ffffff; --lt-panel-2: #eef2ea; --lt-border: #e1e6dc; }
 
 html[data-skin="midnight"] {
   --color-bg-dark: #0e1320; --color-bg-sunken: #111827; --color-bg-card: #141b2a; --color-bg-panel: #161d2d;
@@ -412,3 +412,34 @@ html[data-glass] [class*="bg-brand-primary"]:not([class*="bg-brand-primary/"]) {
 html[data-skin]:not([data-skin="classic"]):not([data-skin="light"]):not([data-skin="amoled"]) :is(
   [class*="text-[#a8ca82]"], [class*="text-[#9fc47a]"], [class*="text-[#b9d59a]"], [class*="text-[#d7e8c5]"]
 ) { color: var(--color-brand-primary) !important; }
+
+/* ---------------------------------------------------------------------------
+   Light themes (Sáng, Giấy cũ, Kính · Sương sớm): every pale text color made
+   for dark surfaces gets a dark counterpart, so nothing fades out on white.
+   --------------------------------------------------------------------------- */
+html[data-theme="light"] { --lt-accent-text: color-mix(in srgb, var(--color-brand-primary) 72%, #000); }
+html[data-theme="light"] :is([class*="text-[#eee]"], [class*="text-[#ddd]"], [class*="text-[#ccc]"]) { color: #2c3429 !important; }
+html[data-theme="light"] :is([class*="text-[#bbb]"], [class*="text-[#b5b5b5]"], [class*="text-[#aaa]"], [class*="text-[#a0a0a0]"]) { color: #4a5347 !important; }
+html[data-theme="light"] [class*="text-[#8a8a8a]"] { color: #5f695b !important; }
+html[data-theme="light"] :is(
+  [class*="text-[#a8ca82]"], [class*="text-[#9fc47a]"], [class*="text-[#b9d59a]"], [class*="text-[#d7e8c5]"],
+  [class*="text-[#cfe6b4]"], [class*="text-[#b7d798]"], [class*="text-[#b6d58f]"], [class*="text-[#9fb98a]"], [class*="text-[#8fad70]"],
+  [class*="text-brand-primary"]
+) { color: var(--lt-accent-text) !important; }
+html[data-theme="light"] [class*="text-[#e58a83]"] { color: #ad3e39 !important; }
+html[data-theme="light"] [class*="text-[#c9a227]"] { color: #8a6a00 !important; }
+html[data-theme="light"] :is([class*="text-amber-100"], [class*="text-amber-200"]) { color: #7a5200 !important; }
+html[data-theme="light"] :is([class*="text-sky-100"], [class*="text-sky-200"]) { color: #17698e !important; }
+html[data-theme="light"] [class*="text-red-100"] { color: #9b2f2a !important; }
+html[data-theme="light"] [class*="text-red-200"] { color: #ad3e39 !important; }
+/* Text on surfaces that stay dark in every theme (black-side chips, overlays) keeps its light color. */
+html[data-theme="light"] :is([class*="bg-[#0"], [class*="bg-[#1"], [class*="bg-black/"], [class*="bg-black "], [class*="bg-[#D9534F]"], [class*="bg-[#2a1"])[class*="text-white"],
+html[data-theme="light"] :is([class*="bg-[#0"], [class*="bg-[#1"], [class*="bg-black/"])[class*="text-white"] * { color: #ffffff !important; }
+/* Buttons filled with the accent: a label that reads on that accent. */
+html:is([data-skin="paper"], [data-skin="glass-frost"]) [class*="bg-brand-primary"]:not([class*="bg-brand-primary/"]) { color: #ffffff !important; }
+html:is([data-skin="paper"], [data-skin="glass-frost"]) [class*="bg-brand-primary"]:not([class*="bg-brand-primary/"]) * { color: inherit !important; }
+html[data-skin="classic"][data-theme="light"] [class*="bg-brand-primary"]:not([class*="bg-brand-primary/"]),
+html[data-skin="light"] [class*="bg-brand-primary"]:not([class*="bg-brand-primary/"]) { color: #10160c !important; }
+
+html[data-theme="light"] { --move-plain: #2c3429; --quality-text: 68%; }
+html[data-theme="dark"] [class*="text-[#666]"], html[data-theme="dark"] [class*="text-[#555]"] { color: #8f8f8f; }

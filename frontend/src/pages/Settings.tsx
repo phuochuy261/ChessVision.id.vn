@@ -7,6 +7,7 @@ import { api, getErrorMessage } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { THEMES, type ThemeOption } from '../lib/themes';
+import { BOARD_THEMES, boardThemeById } from '../lib/boardThemes';
 
 export default function SettingsPage() {
   const { user, updateLocalUser } = useAuth();
@@ -54,7 +55,19 @@ export default function SettingsPage() {
   return <div className="ui-fade-in mx-auto max-w-4xl space-y-6">
     <div><div className="text-xs font-semibold uppercase tracking-[.16em] text-brand-primary">Cài đặt</div><h1 className="mt-1 text-2xl font-bold text-white">Cài đặt</h1><p className="mt-1 text-sm text-[#888]">Bàn cờ, âm thanh, giao diện{user ? ', hồ sơ và mật khẩu' : ''}.</p></div>
     <section className={panel}><div className="mb-5 flex items-center gap-3"><Crown className="text-[#9fc47a]"/><div><h2 className="font-bold text-white">Bàn cờ</h2><p className="text-xs text-[#888]">Áp dụng cho chơi với máy, chơi online và phân tích. Lưu trên thiết bị này.</p></div></div>
-      <div className="text-sm font-semibold text-[#ddd]">Cách di chuyển quân</div>
+      <div className="flex items-end justify-between gap-2"><div className="text-sm font-semibold text-[#ddd]">Màu bàn cờ</div><span className="text-xs text-[#888]">{boardThemeById(prefs.boardTheme).name}</span></div>
+      <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-7" role="radiogroup" aria-label="Màu bàn cờ">
+        {BOARD_THEMES.map((t) => (
+          <button key={t.id} type="button" role="radio" aria-checked={prefs.boardTheme === t.id} title={t.name} onClick={() => setBoardPrefs({ boardTheme: t.id })}
+            className={`group rounded-xl border p-1.5 text-center transition ${prefs.boardTheme === t.id ? 'border-brand-primary ring-2 ring-brand-primary/40' : 'border-white/10 hover:border-white/25'}`}>
+            <span className="grid aspect-square grid-cols-4 overflow-hidden rounded-md shadow-sm" aria-hidden>
+              {Array.from({ length: 16 }, (_, i) => <span key={i} style={{ background: (Math.floor(i / 4) + i) % 2 ? t.dark : t.light }} />)}
+            </span>
+            <span className="mt-1 block truncate text-[11px] font-medium text-[#ccc]">{t.name}</span>
+          </button>
+        ))}
+      </div>
+      <div className="mt-5 text-sm font-semibold text-[#ddd]">Cách di chuyển quân</div>
       <div className="mt-2 grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="Cách di chuyển quân">
         {([
           { id: 'drag', title: 'Kéo thả', text: 'Giữ quân cờ, kéo đến ô cần đi rồi thả.', icon: Move },

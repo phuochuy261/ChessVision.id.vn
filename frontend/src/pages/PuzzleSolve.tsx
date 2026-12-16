@@ -1,3 +1,4 @@
+import { BOARD_SQUARE_STYLES } from '../lib/boardThemes';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Chess } from 'chess.js';
@@ -177,8 +178,7 @@ export default function PuzzleSolve() {
             onSquareClick,
             squareStyles: styles,
             arrows: hint ? [hint] : [],
-            darkSquareStyle: { backgroundColor: '#769656' },
-            lightSquareStyle: { backgroundColor: '#eeeed2' },
+            ...BOARD_SQUARE_STYLES,
             boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1', borderRadius: 8, overflow: 'hidden' },
           }} />
         )}

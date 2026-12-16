@@ -1,3 +1,4 @@
+import { BOARD_SQUARE_STYLES } from '../lib/boardThemes';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Chess } from 'chess.js';
@@ -234,8 +235,7 @@ function UploadDialog({ isAdmin, onClose, onDone }: { isAdmin: boolean; onClose:
                 animationDurationInMs: 0,
                 onPieceDrop: onDrop,
                 onSquareClick: ({ square }: { square: string }) => brush !== null && setCell(square, brush),
-                darkSquareStyle: { backgroundColor: '#769656' },
-                lightSquareStyle: { backgroundColor: '#eeeed2' },
+                ...BOARD_SQUARE_STYLES,
                 boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1' },
               }} />
               <div className="mt-2 grid grid-cols-7 gap-1">

@@ -1,3 +1,4 @@
+import { BOARD_SQUARE_STYLES } from '../lib/boardThemes';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Chess, type Square } from 'chess.js';
@@ -17,8 +18,6 @@ import { useKingWarning } from '../lib/kingWarning';
 import { Chess960Game } from '../lib/chess960';
 import { formatClock, formatTimeControl, request, speedOf, useOnline, type Color, type OnlineSeat, type OnlineState } from '../lib/online';
 
-const LIGHT = '#eeeed2';
-const DARK = '#769656';
 
 export default function OnlineGame() {
   const { gameId = '' } = useParams();
@@ -368,8 +367,7 @@ export default function OnlineGame() {
               draggingPieceStyle: { filter: 'drop-shadow(0 10px 12px rgba(0,0,0,.38))', transform: 'scale(1.07)' },
               draggingPieceGhostStyle: { opacity: 0.22 },
               boardStyle: { width: '100%', height: '100%' },
-              darkSquareStyle: { backgroundColor: DARK },
-              lightSquareStyle: { backgroundColor: LIGHT },
+              ...BOARD_SQUARE_STYLES,
             }} />
           </ResizableBoard>
           <PlayerBar seat={seat(bottomColor)} color={bottomColor} ms={clockMs(bottomColor)} active={state.clock.running === bottomColor} isMe={myColor === bottomColor} />

@@ -1,3 +1,4 @@
+import { BOARD_SQUARE_STYLES } from '../lib/boardThemes';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Chess, type Square } from 'chess.js';
@@ -734,7 +735,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
       <main className="mx-auto flex max-w-[1400px] flex-wrap items-start justify-center gap-4">
         <ResizableBoard storageId="setup" className="shrink-0">
           <div className="relative h-full w-full" onDragOver={e=>e.preventDefault()} onDropCapture={onSetupBoardDrop} onDrop={onSetupBoardDrop}>
-              <Chessboard options={{id:'setup-board',position:placementToBoardPosition(setupFen.split(' ')[0]),boardOrientation:setupBoardOrientation,animationDurationInMs:160,showAnimations:true,dragActivationDistance:2,draggingPieceStyle:{filter:'drop-shadow(0 8px 10px rgba(0,0,0,.35))',transform:'scale(1.06)'},dropSquareStyle:{boxShadow:'inset 0 0 0 4px rgba(127,166,80,.72)'},allowDragging:true,allowDragOffBoard:true,onPieceDrag:({square}:{square:string|null})=>setDraggedSetupSquare(square),onPieceDrop:onSetupDrop,onSquareClick:({square}: {square:string})=>selectedSetupPiece ? placeSetupPiece(square) : removeSetupAt(square),darkSquareStyle:{backgroundColor:'#769656'},lightSquareStyle:{backgroundColor:'#eeeed2'},boardStyle:{width:'100%',height:'auto',aspectRatio:'1 / 1',gap:0}}}/>
+              <Chessboard options={{id:'setup-board',position:placementToBoardPosition(setupFen.split(' ')[0]),boardOrientation:setupBoardOrientation,animationDurationInMs:160,showAnimations:true,dragActivationDistance:2,draggingPieceStyle:{filter:'drop-shadow(0 8px 10px rgba(0,0,0,.35))',transform:'scale(1.06)'},dropSquareStyle:{boxShadow:'inset 0 0 0 4px rgba(127,166,80,.72)'},allowDragging:true,allowDragOffBoard:true,onPieceDrag:({square}:{square:string|null})=>setDraggedSetupSquare(square),onPieceDrop:onSetupDrop,onSquareClick:({square}: {square:string})=>selectedSetupPiece ? placeSetupPiece(square) : removeSetupAt(square),...BOARD_SQUARE_STYLES,boardStyle:{width:'100%',height:'auto',aspectRatio:'1 / 1',gap:0}}}/>
               {showTurnPicker && (
               <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-[2px]">
                 <div role="dialog" aria-modal="true" aria-labelledby="turn-picker-title" className="ui-surface-enter w-full max-w-[430px] rounded-2xl border border-white/15 bg-bg-panel/95 p-5 shadow-2xl">
@@ -870,8 +871,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
               squareStyles: setupMode ? undefined : playSquareStyles,
               arrows: setupMode || pendingPromotion ? [] : arrows,
               boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1', gap: 0 },
-              darkSquareStyle: { backgroundColor: '#769656' },
-              lightSquareStyle: { backgroundColor: '#eeeed2' },
+              ...BOARD_SQUARE_STYLES,
             }} />
           </ResizableBoard>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">

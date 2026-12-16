@@ -56,7 +56,7 @@ export default function Dashboard() {
   const [recognizedPositions,setRecognizedPositions]=useState<RecognizedPositionData[]>([]);
   const [recognitionHistoryLoading,setRecognitionHistoryLoading]=useState(true);
   const {engineSource,setEngineSource}=useEngine(); const [engineMessage,setEngineMessage]=useState('');
-  const chooseEngine=(source:EngineSource)=>{if(source===engineSource)return;setEngineSource(source);setEngineMessage(source==='offline'?'Đã chuyển sang Stockfish 18 Native':'Đã kết nối Cloud Evaluation');window.setTimeout(()=>setEngineMessage(''),2600)};
+  const chooseEngine=(source:EngineSource)=>{if(source===engineSource)return;setEngineSource(source);setEngineMessage(source==='offline'?'Đã chuyển sang Stockfish 18 (chạy bằng CPU)':'Đã kết nối Cloud Evaluation');window.setTimeout(()=>setEngineMessage(''),2600)};
   const loadGames=useCallback(async()=>{if(isGuest){setGames([]);setLoading(false);return}setLoading(true);setError('');try{const res=await api.get('/api/games',{params:{limit:50}});setGames(res.data.data.games as GameData[])}catch(err){setError(getErrorMessage(err,'Không tải được lịch sử ván đấu'))}finally{setLoading(false)}},[isGuest]);
   const loadRecognizedPositions=useCallback(async()=>{if(isGuest){setRecognizedPositions([]);setRecognitionHistoryLoading(false);return}setRecognitionHistoryLoading(true);try{const res=await api.get('/api/games/recognized-positions/recent');setRecognizedPositions(res.data.data.positions as RecognizedPositionData[])}catch(err){setError(getErrorMessage(err,'Không tải được những thế cờ gần đây'))}finally{setRecognitionHistoryLoading(false)}},[isGuest]);
   const loadOnlineGames=useCallback(async()=>{if(isGuest){setOnlineGames([]);setOnlineLoading(false);return}setOnlineLoading(true);try{const res=await api.get('/api/games/online/recent');setOnlineGames(res.data.data.games as OnlineGameData[])}catch(err){setError(getErrorMessage(err,'Không tải được ván online'))}finally{setOnlineLoading(false)}},[isGuest]);
@@ -102,7 +102,7 @@ export default function Dashboard() {
       <div className="flex flex-col items-start gap-1.5 lg:items-end">
         <span className="text-[10px] font-bold uppercase tracking-[.14em] text-[#777]">Engine phân tích</span>
         <div role="radiogroup" aria-label="Engine phân tích" className="grid w-full grid-cols-2 rounded-xl border border-white/[0.08] bg-bg-card p-1 sm:inline-flex sm:w-auto">
-          {([['offline', 'Trên máy', 'Stockfish 18 · không cần mạng', Cpu], ['online', 'Đám mây', 'Máy chủ · không tốn CPU', Cloud]] as const).map(([source, label, hint, Icon]) => (
+          {([['offline', 'Stockfish 18', 'Chạy bằng CPU · không cần mạng', Cpu], ['online', 'Cloud', 'Máy chủ phân tích · không tốn CPU', Cloud]] as const).map(([source, label, hint, Icon]) => (
             <button key={source} type="button" role="radio" aria-checked={engineSource === source} title={hint} onClick={() => chooseEngine(source)}
               className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-left transition ${engineSource === source ? 'bg-brand-primary/15 text-white shadow-sm' : 'text-[#888] hover:bg-white/[0.04] hover:text-white'}`}>
               <Icon size={15} className={engineSource === source ? 'text-brand-primary' : ''} />

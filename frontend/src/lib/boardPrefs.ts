@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { applyBoardTheme, BOARD_THEMES, DEFAULT_BOARD_THEME } from './boardThemes';
 
 /** How pieces are moved: drag & drop, click-click (with move dots), or both . */
 export type MoveMode = 'drag' | 'click' | 'both';
@@ -12,10 +13,12 @@ export interface BoardPrefs {
   premoveMode: PremoveMode;
   /** premoveMode !== 'off' (kept for older callers). */
   premove: boolean;
+  /** Board colors, see boardThemes.ts. */
+  boardTheme: string;
 }
 
 const KEY = 'board-prefs';
-const DEFAULTS: BoardPrefs = { moveMode: 'both', sound: true, premoveMode: 'multiple', premove: true };
+const DEFAULTS: BoardPrefs = { moveMode: 'both', sound: true, premoveMode: 'multiple', premove: true, boardTheme: DEFAULT_BOARD_THEME };
 const listeners = new Set<() => void>();
 
 function read(): BoardPrefs {
@@ -24,6 +27,7 @@ function read(): BoardPrefs {
     return {
       moveMode: parsed.moveMode === 'drag' || parsed.moveMode === 'click' ? parsed.moveMode : 'both',
       sound: parsed.sound !== false,
+      boardTheme: BOARD_THEMES.some((t) => t.id === parsed.boardTheme) ? parsed.boardTheme! : DEFAULT_BOARD_THEME,
       ...premoveFields(parsed.premoveMode === 'off' || parsed.premoveMode === 'single' || parsed.premoveMode === 'multiple'
         ? parsed.premoveMode
         : parsed.premove === false ? 'off' : 'multiple'),
@@ -34,16 +38,21 @@ function read(): BoardPrefs {
 }
 
 let current = read();
+applyBoardTheme(current.boardTheme);
 
 export function getBoardPrefs(): BoardPrefs {
   return current;
 }
 
-const premoveFields = (premoveMode: PremoveMode) => ({ premoveMode, premove: premoveMode !== 'off' });
+// A function declaration (hoisted): read() runs at module load, above this line.
+function premoveFields(premoveMode: PremoveMode) {
+  return { premoveMode, premove: premoveMode !== 'off' };
+}
 
 export function setBoardPrefs(patch: Partial<BoardPrefs>) {
   current = { ...current, ...patch, ...(patch.premoveMode ? premoveFields(patch.premoveMode) : {}) };
   try { localStorage.setItem(KEY, JSON.stringify(current)); } catch { /* storage blocked */ }
+  if (patch.boardTheme) applyBoardTheme(current.boardTheme);
   listeners.forEach((listener) => listener());
 }
 
@@ -52,6 +61,7 @@ function subscribe(listener: () => void) {
   const onStorage = (event: StorageEvent) => {
     if (event.key !== KEY) return;
     current = read();
+    applyBoardTheme(current.boardTheme);
     listener();
   };
   window.addEventListener('storage', onStorage);
