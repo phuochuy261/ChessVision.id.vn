@@ -83,9 +83,9 @@ export default function Tournaments() {
       {!canCreate && loaded && <p className="mt-2 text-xs text-amber-200/80">Khách vẫn xem và tham gia giải được; <Link to="/login" className="underline">đăng nhập</Link> để tạo giải và nhận huy hiệu.</p>}
 
       <div className="-mx-4 mt-4 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
-        <div className="flex w-max gap-1 rounded-xl border border-white/[0.08] bg-[#1f1f1f] p-1">
+        <div className="flex w-max gap-1 rounded-xl border border-white/[0.08] bg-bg-sunken p-1">
           {TABS.map(({ id, label }) => (
-            <button key={id} type="button" onClick={() => setTab(id)} className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold transition ${activeTab === id ? 'bg-[#7FA650] text-[#111]' : 'text-[#aaa] hover:text-white'}`}>
+            <button key={id} type="button" onClick={() => setTab(id)} className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold transition ${activeTab === id ? 'bg-brand-primary text-[#111]' : 'text-[#aaa] hover:text-white'}`}>
               {label} <span className="ml-0.5 text-xs opacity-70">{groups[id].length}</span>
             </button>
           ))}
@@ -106,7 +106,7 @@ export default function Tournaments() {
 
       {creating && createPortal(
         <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 backdrop-blur-[2px] sm:items-center sm:p-4" onClick={() => !submitting && setCreating(false)}>
-          <div role="dialog" aria-modal="true" aria-labelledby="create-title" className="ui-surface-enter max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-white/10 bg-[#232323] p-4 shadow-2xl sm:max-w-2xl sm:rounded-2xl sm:p-6" onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-labelledby="create-title" className="ui-surface-enter max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-white/10 bg-bg-panel p-4 shadow-2xl sm:max-w-2xl sm:rounded-2xl sm:p-6" onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
               <h2 id="create-title" className="text-lg font-bold text-white">Tạo giải đấu</h2>
               <button type="button" aria-label="Đóng" onClick={() => setCreating(false)} className="rounded-lg p-1.5 text-[#999] hover:bg-white/[0.06] hover:text-white"><X size={18} /></button>
@@ -130,7 +130,7 @@ function TournamentCard({ t, now }: { t: TournamentSummary; now: number }) {
   const length = t.format === 'arena' ? `${t.durationMinutes} phút` : t.format === 'swiss' ? `${t.rounds} vòng` : `${t.rounds} lượt`;
 
   return (
-    <Link to={`/tournaments/${t.id}`} className="group flex flex-col rounded-2xl border border-white/[0.08] bg-[#232323] p-4 transition hover:-translate-y-0.5 hover:border-white/20">
+    <Link to={`/tournaments/${t.id}`} className="group flex flex-col rounded-2xl border border-white/[0.08] bg-bg-panel p-4 transition hover:-translate-y-0.5 hover:border-white/20">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
@@ -146,7 +146,7 @@ function TournamentCard({ t, now }: { t: TournamentSummary; now: number }) {
         <span className="flex items-center gap-1 rounded-md bg-white/[0.06] px-2 py-1 text-[#ddd]"><Clock size={11} />{formatTimeControl(t.timeControl)}</span>
         <span className="rounded-md bg-white/[0.06] px-2 py-1 text-[#ddd]">{length}</span>
         <span className="flex items-center gap-1 rounded-md bg-white/[0.06] px-2 py-1 text-[#ddd]"><Users size={11} />{t.playerCount}/{t.maxPlayers}</span>
-        {t.joined && <span className="rounded-md bg-[#7FA650]/15 px-2 py-1 text-[#b7d798]">Đã tham gia</span>}
+        {t.joined && <span className="rounded-md bg-brand-primary/15 px-2 py-1 text-[#b7d798]">Đã tham gia</span>}
       </div>
       <div className="mt-auto pt-3 text-xs text-[#aaa]">
         {t.status === 'finished' && t.winner

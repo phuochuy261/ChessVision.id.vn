@@ -15,7 +15,7 @@ export function formatEvalText(analysis?: AnalysisData | null): string {
   return `${cp > 0 ? '+' : ''}${cp.toFixed(2)}`;
 }
 
-/** White advantage 0–100 for eval bar (Chess.com style). */
+/** White advantage 0–100 for eval bar (Classic). */
 export function evalToBarPercent(analysis?: AnalysisData | null): number {
   if (!analysis) return 50;
   if (analysis.evalType === 'mate') {
@@ -155,7 +155,7 @@ function sanToSquares(fen: string, san: string): { from: string; to: string } | 
 }
 
 /**
- * Chess.com-style arrows:
+ * Classic arrows:
  * - green: engine best move (when different from played)
  * - colored: played move when not best
  */

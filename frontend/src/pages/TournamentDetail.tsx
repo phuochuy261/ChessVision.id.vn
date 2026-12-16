@@ -96,11 +96,11 @@ export default function TournamentDetail() {
     return (
       <div className="ui-fade-in mx-auto max-w-md pt-6">
         <BackLink />
-        <form onSubmit={unlock} className="mt-3 rounded-2xl border border-white/[0.08] bg-[#232323] p-6 text-center">
+        <form onSubmit={unlock} className="mt-3 rounded-2xl border border-white/[0.08] bg-bg-panel p-6 text-center">
           <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-amber-300/10 text-amber-300"><Lock size={22} /></div>
           <h1 className="mt-3 text-xl font-bold text-white">{locked.name}</h1>
           <p className="mt-1 text-sm text-[#999]">Giải của {locked.creatorName} cần mật khẩu để vào.</p>
-          <input type="password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Nhập mật khẩu" className="mt-4 h-11 w-full rounded-lg border border-white/10 bg-[#181818] px-3 text-sm text-white outline-none focus:border-[#7FA650]/70" />
+          <input type="password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Nhập mật khẩu" className="mt-4 h-11 w-full rounded-lg border border-white/10 bg-bg-dark px-3 text-sm text-white outline-none focus:border-brand-primary/70" />
           {error && <div role="alert" className="mt-2 text-sm text-[#ef8d89]">{error}</div>}
           <Button type="submit" variant="primary" className="mt-3 w-full" disabled={!password}>Vào giải</Button>
         </form>
@@ -147,7 +147,7 @@ export default function TournamentDetail() {
       <BackLink />
 
       {/* Header */}
-      <section className="mt-2 rounded-2xl border border-white/[0.08] bg-[#232323] p-4 sm:p-5">
+      <section className="mt-2 rounded-2xl border border-white/[0.08] bg-bg-panel p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -216,7 +216,7 @@ export default function TournamentDetail() {
 
       {/* Owner controls */}
       {(viewer?.isOwner || viewer?.isAdmin) && t.status !== 'finished' && t.status !== 'cancelled' && (
-        <section className="mt-3 rounded-2xl border border-[#7FA650]/25 bg-[#7FA650]/[0.05] p-4">
+        <section className="mt-3 rounded-2xl border border-brand-primary/25 bg-brand-primary/[0.05] p-4">
           <div className="flex flex-wrap items-center gap-2">
             <span className="mr-auto flex items-center gap-1.5 text-sm font-bold text-[#cfe6b4]"><Settings2 size={16} /> Quản lý giải</span>
             {t.status === 'registering' && <Button variant="primary" icon={<Play size={16} />} loading={busy === 'tour:start'} onClick={() => void action('tour:start')}>Bắt đầu ngay</Button>}
@@ -242,9 +242,9 @@ export default function TournamentDetail() {
       {t.status === 'finished' && <Podium standings={t.standings} />}
 
       {/* Tabs */}
-      <div className="mt-4 flex gap-1 overflow-x-auto rounded-xl border border-white/[0.08] bg-[#1f1f1f] p-1 [scrollbar-width:none]">
+      <div className="mt-4 flex gap-1 overflow-x-auto rounded-xl border border-white/[0.08] bg-bg-sunken p-1 [scrollbar-width:none]">
         {([['standings', 'Bảng xếp hạng'], ['games', t.format === 'arena' ? 'Các ván' : 'Các vòng'], ['players', `Kỳ thủ (${t.playerCount})`]] as [Tab, string][]).map(([key, label]) => (
-          <button key={key} type="button" onClick={() => setTab(key)} className={`flex-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold transition ${tab === key ? 'bg-[#7FA650] text-[#111]' : 'text-[#aaa] hover:text-white'}`}>{label}</button>
+          <button key={key} type="button" onClick={() => setTab(key)} className={`flex-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold transition ${tab === key ? 'bg-brand-primary text-[#111]' : 'text-[#aaa] hover:text-white'}`}>{label}</button>
         ))}
       </div>
 
@@ -255,7 +255,7 @@ export default function TournamentDetail() {
             {t.format !== 'arena' && rounds.length > 0 && (
               <div className="mb-3 flex gap-1.5 overflow-x-auto pb-1">
                 {rounds.map((r) => (
-                  <button key={r} type="button" onClick={() => setRound(r)} className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-bold ${shownRound === r ? 'border-[#7FA650] bg-[#7FA650]/15 text-[#b7d798]' : 'border-white/10 text-[#bbb]'}`}>Vòng {r}</button>
+                  <button key={r} type="button" onClick={() => setRound(r)} className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-bold ${shownRound === r ? 'border-brand-primary bg-brand-primary/15 text-[#b7d798]' : 'border-white/10 text-[#bbb]'}`}>Vòng {r}</button>
                 ))}
               </div>
             )}
@@ -320,11 +320,11 @@ function StandingsTable({ t, myKey }: { t: Detail; myKey: number | null }) {
   const roundCols = showRounds ? Array.from({ length: Math.min(t.currentRound, t.totalRounds) }, (_, i) => i + 1) : [];
   if (!t.standings.length) return <Empty text="Chưa có kỳ thủ nào tham gia." />;
   return (
-    <div className="overflow-x-auto rounded-2xl border border-white/[0.08] bg-[#232323]">
+    <div className="overflow-x-auto rounded-2xl border border-white/[0.08] bg-bg-panel">
       <table className="w-full min-w-[420px] text-sm">
         <thead>
           <tr className="border-b border-white/[0.06] text-left text-[11px] uppercase tracking-wide text-[#777]">
-            <th className="sticky left-0 bg-[#232323] px-3 py-2 text-center">#</th>
+            <th className="sticky left-0 bg-bg-panel px-3 py-2 text-center">#</th>
             <th className="px-2 py-2">Kỳ thủ</th>
             <th className="px-2 py-2 text-center">Điểm</th>
             <th className="px-2 py-2 text-center">Ván</th>
@@ -335,7 +335,7 @@ function StandingsTable({ t, myKey }: { t: Detail; myKey: number | null }) {
         </thead>
         <tbody>
           {t.standings.map((s) => (
-            <tr key={s.key} className={`border-b border-white/[0.04] last:border-0 ${s.key === myKey ? 'bg-[#7FA650]/10' : ''} ${s.withdrawn ? 'opacity-50' : ''}`}>
+            <tr key={s.key} className={`border-b border-white/[0.04] last:border-0 ${s.key === myKey ? 'bg-brand-primary/10' : ''} ${s.withdrawn ? 'opacity-50' : ''}`}>
               <td className="sticky left-0 bg-inherit px-3 py-2 text-center font-bold text-[#ccc]">
                 {t.status === 'finished' && s.rank === 1 ? <Crown size={15} className="inline text-amber-300" /> : s.rank}
               </td>
@@ -352,7 +352,7 @@ function StandingsTable({ t, myKey }: { t: Detail; myKey: number | null }) {
               {s.tiebreaks.map((v, i) => <td key={i} className="px-2 py-2 text-center text-[#bbb]">{formatNumber(v)}</td>)}
               {t.format === 'arena' && (
                 <td className="hidden px-2 py-2 sm:table-cell">
-                  <div className="flex gap-0.5">{s.history.slice(-10).map((h, i) => <span key={i} className={`h-4 w-4 rounded-sm text-center text-[10px] font-bold leading-4 ${h === 1 ? 'bg-[#7FA650] text-[#111]' : h === 0.5 ? 'bg-[#888] text-[#111]' : 'bg-[#D9534F]/80 text-white'}`}>{h === 1 ? '1' : h === 0.5 ? '½' : '0'}</span>)}</div>
+                  <div className="flex gap-0.5">{s.history.slice(-10).map((h, i) => <span key={i} className={`h-4 w-4 rounded-sm text-center text-[10px] font-bold leading-4 ${h === 1 ? 'bg-brand-primary text-[#111]' : h === 0.5 ? 'bg-[#888] text-[#111]' : 'bg-[#D9534F]/80 text-white'}`}>{h === 1 ? '1' : h === 0.5 ? '½' : '0'}</span>)}</div>
                 </td>
               )}
             </tr>
@@ -387,14 +387,14 @@ function GameList({ games, myKey }: { games: TournamentGame[]; myKey: number | n
               <span className="h-3 w-3 shrink-0 rounded-sm border border-white/30 bg-white" />
               <span className="truncate text-sm font-semibold text-white">{g.white.name}</span>
             </div>
-            <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-bold ${g.status === 'playing' ? 'animate-pulse bg-[#7FA650]/20 text-[#b7d798]' : 'bg-white/[0.06] text-white'}`}>{resultText(g)}</span>
+            <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-bold ${g.status === 'playing' ? 'animate-pulse bg-brand-primary/20 text-[#b7d798]' : 'bg-white/[0.06] text-white'}`}>{resultText(g)}</span>
             <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
               <span className="truncate text-right text-sm font-semibold text-white">{g.black?.name ?? '—'}</span>
               {g.black && <span className="h-3 w-3 shrink-0 rounded-sm border border-white/30 bg-[#222]" />}
             </div>
           </>
         );
-        const className = `flex items-center gap-2 rounded-xl border px-3 py-2.5 transition ${mine ? 'border-[#7FA650]/40 bg-[#7FA650]/[0.07]' : 'border-white/[0.08] bg-[#232323]'}`;
+        const className = `flex items-center gap-2 rounded-xl border px-3 py-2.5 transition ${mine ? 'border-brand-primary/40 bg-brand-primary/[0.07]' : 'border-white/[0.08] bg-bg-panel'}`;
         return g.gameId
           ? <Link key={g.gameId} to={`/online/game/${g.gameId}`} title={g.termination ?? 'Xem ván'} className={`${className} hover:border-white/25`}>{body}</Link>
           : <div key={`bye-${i}`} title={g.termination ?? undefined} className={className}>{body}</div>;
@@ -410,11 +410,11 @@ function PlayerList({ t, myKey, isOwner, onKick }: { t: Detail; myKey: number | 
   return (
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
       {players.map((p) => (
-        <div key={p.key} className={`flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#232323] px-3 py-2.5 ${p.withdrawn ? 'opacity-50' : ''}`}>
-          <span className={`h-2 w-2 shrink-0 rounded-full ${p.online ? 'bg-[#7FA650]' : 'bg-[#555]'}`} title={p.online ? 'Đang trực tuyến' : 'Ngoại tuyến'} />
+        <div key={p.key} className={`flex items-center gap-2 rounded-xl border border-white/[0.08] bg-bg-panel px-3 py-2.5 ${p.withdrawn ? 'opacity-50' : ''}`}>
+          <span className={`h-2 w-2 shrink-0 rounded-full ${p.online ? 'bg-brand-primary' : 'bg-[#555]'}`} title={p.online ? 'Đang trực tuyến' : 'Ngoại tuyến'} />
           <span className="w-5 shrink-0 text-xs text-[#666]">{p.key}</span>
           <div className="min-w-0 flex-1"><PlayerName name={p.name} userId={p.userId} isMe={p.key === myKey} /></div>
-          {p.gameId && <Link to={`/online/game/${p.gameId}`} className="shrink-0 rounded-md bg-[#7FA650]/15 px-2 py-0.5 text-[10px] font-bold text-[#b7d798]">Đang đấu</Link>}
+          {p.gameId && <Link to={`/online/game/${p.gameId}`} className="shrink-0 rounded-md bg-brand-primary/15 px-2 py-0.5 text-[10px] font-bold text-[#b7d798]">Đang đấu</Link>}
           {p.paused && <span className="shrink-0 text-[10px] text-[#999]">tạm dừng</span>}
           {p.withdrawn && <span className="shrink-0 text-[10px] text-[#ef8d89]">rút lui</span>}
           {!p.userId && <span className="shrink-0 text-[10px] text-[#777]" title="Khách không nhận được huy hiệu">khách</span>}

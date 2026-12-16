@@ -186,7 +186,7 @@ export default function PuzzleSolve() {
 
       <aside className="space-y-3">
         <button onClick={() => navigate('/puzzles')} className="flex items-center gap-1 text-xs font-semibold text-[#999] hover:text-white"><ArrowLeft size={14} /> Danh sách câu đố</button>
-        <div className="rounded-2xl border border-white/10 bg-[#202020] p-4">
+        <div className="rounded-2xl border border-white/10 bg-bg-card p-4">
           <h1 className="text-lg font-bold">{puzzle?.title || 'Đang tải…'}</h1>
           {puzzle && (
             <>
@@ -198,7 +198,7 @@ export default function PuzzleSolve() {
           )}
         </div>
 
-        <div className={`rounded-xl border px-3 py-3 text-sm ${status === 'solved' ? 'border-[#7FA650]/40 bg-[#7FA650]/10 text-[#cfe6b4]' : status === 'wrong' ? 'border-[#D9534F]/40 bg-[#D9534F]/10 text-[#ef8d89]' : 'border-white/10 bg-[#202020] text-[#ccc]'}`}>
+        <div className={`rounded-xl border px-3 py-3 text-sm ${status === 'solved' ? 'border-brand-primary/40 bg-brand-primary/10 text-[#cfe6b4]' : status === 'wrong' ? 'border-[#D9534F]/40 bg-[#D9534F]/10 text-[#ef8d89]' : 'border-white/10 bg-bg-card text-[#ccc]'}`}>
           <div className="flex items-center gap-2 font-semibold">
             {status === 'solved' ? <CheckCircle2 size={18} /> : status === 'wrong' ? <XCircle size={18} /> : null}
             {status === 'loading' ? 'Đang tải…' : status === 'checking' ? 'Stockfish đang nghĩ…' : status === 'solved' ? 'Giải đúng!' : status === 'wrong' ? 'Chưa đúng' : 'Đến lượt bạn'}

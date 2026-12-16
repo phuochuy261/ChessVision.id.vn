@@ -58,10 +58,10 @@ export default function Admin() {
       {error && <div role="alert" className="rounded-lg border border-[#D9534F]/30 bg-[#D9534F]/10 px-3 py-2 text-sm text-[#ef8d89]">{error}</div>}
       <section>
         <h2 className="mb-2 text-sm font-bold">Ván đang diễn ra</h2>
-        {games.length === 0 ? <p className="rounded-xl border border-white/10 bg-[#202020] py-10 text-center text-sm text-[#888]">Hiện không có ván nào.</p> : (
+        {games.length === 0 ? <p className="rounded-xl border border-white/10 bg-bg-card py-10 text-center text-sm text-[#888]">Hiện không có ván nào.</p> : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {games.map((g) => (
-              <button key={g.id} onClick={() => navigate(`/online/game/${g.id}`)} className="rounded-xl border border-white/10 bg-[#202020] p-2 text-left transition hover:border-[#7FA650]/50">
+              <button key={g.id} onClick={() => navigate(`/online/game/${g.id}`)} className="rounded-xl border border-white/10 bg-bg-card p-2 text-left transition hover:border-brand-primary/50">
                 <div className="mb-1 truncate text-xs"><span className={g.black.connected ? '' : 'text-[#777]'}>⚫ {g.black.name}{g.black.isGuest ? ' (khách)' : ''}</span></div>
                 <MiniBoard fen={g.fen} />
                 <div className="mt-1 truncate text-xs"><span className={g.white.connected ? '' : 'text-[#777]'}>⚪ {g.white.name}{g.white.isGuest ? ' (khách)' : ''}</span></div>

@@ -16,6 +16,8 @@ export interface OnlineSeat {
   connected: boolean;
   /** Round trip to the server in ms (null when unknown). */
   pingMs?: number | null;
+  /** Left the game: ms until they lose if they do not come back. */
+  awayMs?: number | null;
 }
 
 export interface OnlineState {
@@ -38,6 +40,22 @@ export interface OnlineState {
   startFen: string;
   /** Chess960 only: rook squares that may still castle. */
   castlingRights: string[] | null;
+  /** Both clocks stopped while this player is away. */
+  pause?: { color: Color; remainingMs: number } | null;
+  pausesLeft?: Record<Color, number>;
+}
+
+/** The player's game in progress, as every page sees it. */
+export interface ActiveGame {
+  gameId: string | null;
+  playing?: boolean;
+  color?: Color;
+  opponent?: string;
+  awayMs?: number | null;
+  result?: string;
+  termination?: string | null;
+  /** Local time the summary arrived (to count awayMs down). */
+  receivedAt: number;
 }
 
 export interface Me {
@@ -181,3 +199,25 @@ export const PRESETS: TimeControl[] = [
   { initial: 1800, increment: 0 },
   { initial: 1800, increment: 20 },
 ];
+
+/**
+ * Whether the player has an online game in progress (on any page). The server
+ * pushes "game:active" whenever that game changes; we also ask on (re)connect.
+ */
+export function useActiveGame(): ActiveGame | null {
+  const hasIdentity = Boolean(localStorage.getItem('token') || localStorage.getItem('guestId'));
+  const [active, setActive] = useState<ActiveGame | null>(null);
+  useEffect(() => {
+    if (!hasIdentity) return;
+    const s = getSocket();
+    let cancelled = false;
+    const set = (value: Omit<ActiveGame, 'receivedAt'>) => { if (!cancelled) setActive({ ...value, receivedAt: Date.now() }); };
+    const ask = () => { request<Omit<ActiveGame, 'receivedAt'>>('game:active').then(set).catch(() => {}); };
+    s.on('game:active', set);
+    s.on('connect', ask);
+    s.on('game:start', ask);
+    ask();
+    return () => { cancelled = true; s.off('game:active', set); s.off('connect', ask); s.off('game:start', ask); };
+  }, [hasIdentity]);
+  return active;
+}

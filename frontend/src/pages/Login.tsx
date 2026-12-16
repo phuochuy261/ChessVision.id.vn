@@ -41,11 +41,11 @@ export default function Login() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#181818] px-4 py-8">
-      <div className="ui-fade-in w-full max-w-[420px] rounded-2xl border border-white/[0.08] bg-[#232323] p-7 shadow-[0_24px_80px_rgba(0,0,0,.28)] sm:p-9">
+    <div className="flex min-h-screen items-center justify-center bg-bg-dark px-4 py-8">
+      <div className="ui-fade-in w-full max-w-[420px] rounded-2xl border border-white/[0.08] bg-bg-panel p-7 shadow-[0_24px_80px_rgba(0,0,0,.28)] sm:p-9">
         <div className="text-center mb-8">
           <h1 className="flex items-center justify-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#7FA650] text-base font-black text-[#151515]">C</span> ChessVision
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-primary text-base font-black text-[#151515]">C</span> ChessVision
           </h1>
           <p className="mt-2 text-sm text-[#888]">Đăng nhập để lưu lịch sử ván đấu và phân tích</p>
         </div>
@@ -87,7 +87,7 @@ export default function Login() {
                 required
                 autoComplete="current-password"
               />
-              {/* tabIndex -1: Tab goes email → password → submit, like Lichess / Chess.com */}
+              {/* tabIndex -1: Tab goes email → password → submit, like popular chess sites */}
               <button
                 type="button"
                 tabIndex={-1}

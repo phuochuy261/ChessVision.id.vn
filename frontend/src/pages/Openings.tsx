@@ -146,10 +146,10 @@ export default function Openings() {
   return (
     <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)_340px]">
       {/* Opening list */}
-      <aside className="order-2 max-h-[80vh] overflow-y-auto rounded-2xl border border-white/10 bg-[#202020] p-3 lg:order-1">
-        <div className="mb-2 flex items-center gap-2 px-1"><BookOpen size={18} className="text-[#7FA650]" /><h1 className="font-bold">Học khai cuộc</h1></div>
+      <aside className="order-2 max-h-[80vh] overflow-y-auto rounded-2xl border border-white/10 bg-bg-card p-3 lg:order-1">
+        <div className="mb-2 flex items-center gap-2 px-1"><BookOpen size={18} className="text-brand-primary" /><h1 className="font-bold">Học khai cuộc</h1></div>
         <p className="mb-2 px-1 text-xs text-[#888]">{OPENINGS.length} khai cuộc · {TOTAL_LINES} biến · đã thuộc {progress.size}</p>
-        <label className="mb-3 flex items-center gap-2 rounded-lg border border-white/10 bg-[#181818] px-2">
+        <label className="mb-3 flex items-center gap-2 rounded-lg border border-white/10 bg-bg-dark px-2">
           <Search size={15} className="text-[#777]" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Tìm: Sicilia, Rồng, B90…" className="h-9 w-full bg-transparent text-sm outline-none" />
         </label>
@@ -161,7 +161,7 @@ export default function Openings() {
               <div className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#666]">{group}</div>
               {list.map((o) => (
                 <button key={o.id} onClick={() => { setOpening(o); setLineIndex(0); setSide(o.side); }}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm ${o.id === opening.id ? 'bg-[#7FA650]/15 text-[#cfe6b4]' : 'text-[#ccc] hover:bg-white/[0.05]'}`}>
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm ${o.id === opening.id ? 'bg-brand-primary/15 text-[#cfe6b4]' : 'text-[#ccc] hover:bg-white/[0.05]'}`}>
                   <span className="truncate">{o.name}</span>
                   <span className="shrink-0 text-[10px] text-[#777]">{learnedIn(o)}/{o.lines.length}</span>
                 </button>
@@ -192,15 +192,15 @@ export default function Openings() {
           <div className="mt-3 flex items-center justify-center gap-1.5">
             {mode === 'learn' ? (
               <>
-                <button aria-label="Về đầu" onClick={() => go(0)} className="rounded-lg bg-[#2a2a2a] p-2.5 hover:bg-[#333]"><ChevronsLeft size={18} /></button>
-                <button aria-label="Lùi" onClick={() => go(ply - 1)} className="rounded-lg bg-[#2a2a2a] p-2.5 hover:bg-[#333]"><ChevronLeft size={18} /></button>
-                <button aria-label="Tiến" onClick={() => go(ply + 1)} className="rounded-lg bg-[#7FA650] p-2.5 px-6 text-[#111] hover:bg-[#91b963]"><ChevronRight size={18} /></button>
-                <button aria-label="Về cuối" onClick={() => go(plies.length)} className="rounded-lg bg-[#2a2a2a] p-2.5 hover:bg-[#333]"><ChevronsRight size={18} /></button>
+                <button aria-label="Về đầu" onClick={() => go(0)} className="rounded-lg bg-bg-panel-light p-2.5 hover:bg-bg-raised"><ChevronsLeft size={18} /></button>
+                <button aria-label="Lùi" onClick={() => go(ply - 1)} className="rounded-lg bg-bg-panel-light p-2.5 hover:bg-bg-raised"><ChevronLeft size={18} /></button>
+                <button aria-label="Tiến" onClick={() => go(ply + 1)} className="rounded-lg bg-brand-primary p-2.5 px-6 text-[#111] hover:bg-brand-primary-hover"><ChevronRight size={18} /></button>
+                <button aria-label="Về cuối" onClick={() => go(plies.length)} className="rounded-lg bg-bg-panel-light p-2.5 hover:bg-bg-raised"><ChevronsRight size={18} /></button>
               </>
             ) : (
               <>
-                <button onClick={reset} className="flex items-center gap-1.5 rounded-lg bg-[#2a2a2a] px-3 py-2 text-sm hover:bg-[#333]"><RotateCcw size={15} /> Làm lại</button>
-                <button disabled={!myTurn} onClick={() => { setWrongTries(2); setMistakes((m) => m + 1); }} className="flex items-center gap-1.5 rounded-lg bg-[#2a2a2a] px-3 py-2 text-sm hover:bg-[#333] disabled:opacity-40"><Lightbulb size={15} /> Gợi ý</button>
+                <button onClick={reset} className="flex items-center gap-1.5 rounded-lg bg-bg-panel-light px-3 py-2 text-sm hover:bg-bg-raised"><RotateCcw size={15} /> Làm lại</button>
+                <button disabled={!myTurn} onClick={() => { setWrongTries(2); setMistakes((m) => m + 1); }} className="flex items-center gap-1.5 rounded-lg bg-bg-panel-light px-3 py-2 text-sm hover:bg-bg-raised disabled:opacity-40"><Lightbulb size={15} /> Gợi ý</button>
               </>
             )}
           </div>
@@ -209,22 +209,22 @@ export default function Openings() {
 
       {/* Line panel */}
       <aside className="order-3 space-y-3">
-        <div className="rounded-2xl border border-white/10 bg-[#202020] p-4">
+        <div className="rounded-2xl border border-white/10 bg-bg-card p-4">
           <div className="text-[11px] text-[#888]">{opening.eco}</div>
           <h2 className="text-lg font-bold">{opening.name}</h2>
           <p className="mt-1 text-sm text-[#aaa]">{opening.description}</p>
-          <select value={lineIndex} onChange={(e) => setLineIndex(Number(e.target.value))} className="mt-3 w-full rounded-lg border border-white/10 bg-[#181818] px-2 py-2 text-sm">
+          <select value={lineIndex} onChange={(e) => setLineIndex(Number(e.target.value))} className="mt-3 w-full rounded-lg border border-white/10 bg-bg-dark px-2 py-2 text-sm">
             {opening.lines.map((l, i) => <option key={l.name} value={i}>{progress.has(`${opening.id}:${i}`) ? '✓ ' : ''}{l.name}</option>)}
           </select>
           <p className="mt-2 text-xs leading-relaxed text-[#9fb98a]">{line.idea}</p>
           <div className="mt-3 grid grid-cols-2 gap-1.5">
             {(['learn', 'practice'] as const).map((m) => (
-              <button key={m} onClick={() => setMode(m)} className={`rounded-lg border py-2 text-sm font-semibold ${mode === m ? 'border-[#7FA650] bg-[#7FA650]/15 text-[#cfe6b4]' : 'border-white/10 bg-[#2a2a2a] text-[#ccc]'}`}>{m === 'learn' ? 'Xem & học' : 'Luyện tập'}</button>
+              <button key={m} onClick={() => setMode(m)} className={`rounded-lg border py-2 text-sm font-semibold ${mode === m ? 'border-brand-primary bg-brand-primary/15 text-[#cfe6b4]' : 'border-white/10 bg-bg-panel-light text-[#ccc]'}`}>{m === 'learn' ? 'Xem & học' : 'Luyện tập'}</button>
             ))}
           </div>
           <div className="mt-1.5 grid grid-cols-2 gap-1.5">
             {(['w', 'b'] as const).map((s) => (
-              <button key={s} onClick={() => setSide(s)} className={`rounded-lg border py-1.5 text-xs ${side === s ? 'border-[#7FA650] bg-[#7FA650]/10 text-[#cfe6b4]' : 'border-white/10 bg-[#2a2a2a] text-[#aaa]'}`}>Cầm {s === 'w' ? 'Trắng' : 'Đen'}</button>
+              <button key={s} onClick={() => setSide(s)} className={`rounded-lg border py-1.5 text-xs ${side === s ? 'border-brand-primary bg-brand-primary/10 text-[#cfe6b4]' : 'border-white/10 bg-bg-panel-light text-[#aaa]'}`}>Cầm {s === 'w' ? 'Trắng' : 'Đen'}</button>
             ))}
           </div>
           {mode === 'practice' && (
@@ -233,12 +233,12 @@ export default function Openings() {
         </div>
 
         {message && (
-          <div className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm ${message.tone === 'ok' ? 'border-[#7FA650]/30 bg-[#7FA650]/10 text-[#cfe6b4]' : message.tone === 'bad' ? 'border-[#D9534F]/30 bg-[#D9534F]/10 text-[#ef8d89]' : 'border-white/10 bg-[#202020]'}`}>
+          <div className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm ${message.tone === 'ok' ? 'border-brand-primary/30 bg-brand-primary/10 text-[#cfe6b4]' : message.tone === 'bad' ? 'border-[#D9534F]/30 bg-[#D9534F]/10 text-[#ef8d89]' : 'border-white/10 bg-bg-card'}`}>
             {message.tone === 'ok' && finished && <CheckCircle2 size={16} />}{message.text}
           </div>
         )}
 
-        <div className="rounded-2xl border border-white/10 bg-[#202020] p-3">
+        <div className="rounded-2xl border border-white/10 bg-bg-card p-3">
           <div className="mb-2 flex items-center justify-between text-xs text-[#888]"><span>Nước đi</span>{mode === 'practice' && <span>Lỗi: {mistakes}</span>}</div>
           <div className="flex flex-wrap gap-x-1 gap-y-1 text-sm">
             {plies.map((p, i) => {
@@ -247,7 +247,7 @@ export default function Openings() {
                 <span key={i} className="flex items-center">
                   {i % 2 === 0 && <span className="mr-1 text-xs text-[#666]">{i / 2 + 1}.</span>}
                   <button disabled={mode === 'practice'} onClick={() => go(i + 1)}
-                    className={`rounded px-1.5 py-0.5 ${i + 1 === ply ? 'bg-[#7FA650]/25 text-white' : 'text-[#ccc] hover:bg-white/[0.06]'}`}>
+                    className={`rounded px-1.5 py-0.5 ${i + 1 === ply ? 'bg-brand-primary/25 text-white' : 'text-[#ccc] hover:bg-white/[0.06]'}`}>
                     {hidden ? '•••' : p.san}
                   </button>
                 </span>
@@ -255,10 +255,10 @@ export default function Openings() {
             })}
           </div>
           {finished && mode === 'learn' && (
-            <button onClick={() => setMode('practice')} className="mt-3 w-full rounded-lg bg-[#7FA650] py-2 text-sm font-semibold text-[#111] hover:bg-[#91b963]">Luyện biến này</button>
+            <button onClick={() => setMode('practice')} className="mt-3 w-full rounded-lg bg-brand-primary py-2 text-sm font-semibold text-[#111] hover:bg-brand-primary-hover">Luyện biến này</button>
           )}
           {finished && mode === 'practice' && lineIndex < opening.lines.length - 1 && (
-            <button onClick={() => setLineIndex(lineIndex + 1)} className="mt-3 w-full rounded-lg bg-[#7FA650] py-2 text-sm font-semibold text-[#111] hover:bg-[#91b963]">Biến tiếp theo →</button>
+            <button onClick={() => setLineIndex(lineIndex + 1)} className="mt-3 w-full rounded-lg bg-brand-primary py-2 text-sm font-semibold text-[#111] hover:bg-brand-primary-hover">Biến tiếp theo →</button>
           )}
         </div>
       </aside>

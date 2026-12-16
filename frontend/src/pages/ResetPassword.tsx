@@ -16,8 +16,8 @@ export default function ResetPassword() {
     catch (err) { setError(getErrorMessage(err, 'Không thể đặt lại mật khẩu')); }
     finally { setSubmitting(false); }
   };
-  return <div className="flex min-h-screen items-center justify-center bg-[#181818] px-4">
-    <div className="ui-fade-in w-full max-w-[420px] rounded-2xl border border-white/[0.08] bg-[#232323] p-7 shadow-[0_24px_80px_rgba(0,0,0,.28)] sm:p-9">
+  return <div className="flex min-h-screen items-center justify-center bg-bg-dark px-4">
+    <div className="ui-fade-in w-full max-w-[420px] rounded-2xl border border-white/[0.08] bg-bg-panel p-7 shadow-[0_24px_80px_rgba(0,0,0,.28)] sm:p-9">
       <h1 className="text-2xl font-bold text-white">Tạo mật khẩu mới</h1>
       <p className="mt-2 text-sm text-[#999]">Liên kết chỉ dùng một lần và hết hạn sau 15 phút.</p>
       {!token ? <div className="mt-6 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">Liên kết không hợp lệ.</div> : <form onSubmit={submit} className="mt-7 space-y-5">

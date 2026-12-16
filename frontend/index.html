@@ -9,6 +9,17 @@
     <meta name="keywords" content="cờ vua online, chơi cờ vua, chơi cờ vua với bạn bè, đấu giải cờ vua, giải cờ vua online, chess960, cờ vua 960, nhận diện bàn cờ từ ảnh, phân tích ván cờ, stockfish, chess online" />
     <meta name="author" content="Nguyễn Bá Phước Huy" />
     <meta name="theme-color" content="#181818" />
+    <script>
+      // Apply the saved theme before the first paint (no flash of the default theme).
+      try {
+        var id = localStorage.getItem('themeId') || (localStorage.getItem('theme') === 'light' ? 'light' : 'classic');
+        var light = id === 'light' || id === 'paper' || id === 'glass-frost';
+        var r = document.documentElement;
+        r.dataset.theme = light ? 'light' : 'dark';
+        r.dataset.skin = id;
+        if (id.indexOf('glass-') === 0) r.dataset.glass = 'true';
+      } catch (e) {}
+    </script>
     <link rel="canonical" href="https://chessvision.id.vn/" />
 
     <meta property="og:type" content="website" />

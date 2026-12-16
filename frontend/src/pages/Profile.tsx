@@ -27,7 +27,7 @@ export default function Profile() {
     api.get(`/api/users/${id}/profile`).then((res) => setProfile(res.data.data)).catch((err) => setError(getErrorMessage(err)));
   }, [id]);
 
-  if (error) return <div className="mx-auto max-w-3xl rounded-xl border border-white/10 bg-[#232323] p-6 text-center text-sm text-[#bbb]">{error} {!user && <Link to="/login" className="font-semibold text-[#a8ca82] underline">Đăng nhập</Link>}</div>;
+  if (error) return <div className="mx-auto max-w-3xl rounded-xl border border-white/10 bg-bg-panel p-6 text-center text-sm text-[#bbb]">{error} {!user && <Link to="/login" className="font-semibold text-[#a8ca82] underline">Đăng nhập</Link>}</div>;
   if (!profile) return <div className="mx-auto h-48 max-w-3xl animate-pulse rounded-2xl bg-white/[0.04]" />;
 
   const titles = profile.awards.filter((a) => a.place === 1);
@@ -37,10 +37,10 @@ export default function Profile() {
 
   return (
     <div className="ui-fade-in mx-auto max-w-4xl">
-      <section className="rounded-2xl border border-white/[0.08] bg-[#232323] p-5">
+      <section className="rounded-2xl border border-white/[0.08] bg-bg-panel p-5">
         <div className="flex flex-wrap items-center gap-4">
           <div className="relative">
-            <div className="grid h-16 w-16 place-items-center rounded-full bg-[#7FA650] text-xl font-extrabold text-[#111]">{initials}</div>
+            <div className="grid h-16 w-16 place-items-center rounded-full bg-brand-primary text-xl font-extrabold text-[#111]">{initials}</div>
             {titles.length > 0 && <span className="absolute -right-1 -top-1 grid h-7 w-7 place-items-center rounded-full bg-amber-300 text-[#111] shadow-lg ring-2 ring-[#232323]" title={`${titles.length} chức vô địch`}><Crown size={15} /></span>}
           </div>
           <div className="min-w-0 flex-1">

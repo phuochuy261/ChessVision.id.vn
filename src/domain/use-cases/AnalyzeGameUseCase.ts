@@ -160,7 +160,7 @@ export class AnalyzeGameUseCase {
 
         const createsForcedMateForOpponent = afterEval.score.type === "mate" && afterEval.score.value < 0;
         const isExactBest = Boolean(bestUci) && playedUci === bestUci && !createsForcedMateForOpponent;
-        // Chess.com: "Best" is the engine's top move. A different move with the
+        // other sites: "Best" is the engine's top move. A different move with the
         // same evaluation (≤ 0.2% expected points, i.e. search noise) counts too.
         const isBestMove = isExactBest || (winPercentLoss <= 0.2 && !createsForcedMateForOpponent);
         const isNearBest = isExactBest || (winPercentLoss <= 1.0 && !createsForcedMateForOpponent);
@@ -187,7 +187,7 @@ export class AnalyzeGameUseCase {
           blackMoveAccuracies.push(perMoveAccuracy);
         }
 
-        // Chess.com: Brilliant needs a real piece sacrifice made by this move
+        // other sites: Brilliant needs a real piece sacrifice made by this move
         // (not a pawn, not a trade, not a temporary exchange deep in the line).
         const sacrificeCandidate = Boolean(parsedMove && isNearBest &&
           isSacrificialMove(move.fenBefore, move.fenAfter, playedUci, color));
@@ -202,7 +202,7 @@ export class AnalyzeGameUseCase {
           const verifiedWinLoss = Math.max(0, chanceBefore - verifiedChanceAfter);
           const fairExchange = detectsFairExchange(move.fenBefore, playedUci, verifiedAfter.pv, color);
           const sacrificeNotLosing = verifiedChanceAfter >= 40.0 && verifiedWinLoss <= 2.5;
-          // Chess.com definition: a good piece sacrifice that is the best move, is not
+          // other sites definition: a good piece sacrifice that is the best move, is not
           // just a trade, and leaves you fine — no extra material-gain requirement.
           isBrilliant = !isBook && verifiedBest && sacrificeNotLosing && beforeNotAlreadyWon && !fairExchange;
         }
@@ -230,7 +230,7 @@ export class AnalyzeGameUseCase {
         });
         incrementQuality(counts, quality);
 
-        // Eval after the move (white POV) — used for eval bar like Chess.com
+        // Eval after the move (white POV) — used for eval bar as usual
         const display = formatEvalDisplay(whiteAfter);
         const beforeDisplay = formatEvalDisplay(whiteBefore);
         const bestMoveSan = uciToSan(move.fenBefore, beforeEval.bestMoveUci);
@@ -344,7 +344,7 @@ function isSacrificialMove(
 }
 
 /**
- * Moves anyone would find, which Chess.com does not call "Great" even when
+ * Moves anyone would find, which other sites does not call "Great" even when
  * they are the only good move: the only legal move, saving a piece that is
  * under attack, recapturing on the square just captured on, or taking a piece
  * that is simply free (undefended, or worth more than the capturing piece).

@@ -3,10 +3,21 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Swords, X } from 'lucide-react';
 import { formatTimeControl, getSocket, request, type TimeControl } from '../../lib/online';
 import Navbar from './Navbar'; import Sidebar from './Sidebar'; import Footer from './Footer';
+import MobileTabBar from './MobileTabBar';
+import { useF11, useFullscreen } from './Fullscreen';
+import { ActiveGameProvider, useActiveGameStatus } from '../../context/ActiveGameContext';
+import { ActiveGameNotice, AiLockScreen, isAiPath } from '../online/ActiveGameNotice';
+
+/** Pages built around a board: in fullscreen they drop the menus (focus mode). */
+const isBoardPage = (path: string) => path.startsWith('/online/game') || path.startsWith('/play/') || /^\/puzzles\/./.test(path) || path.startsWith('/analysis') || path === '/recognition';
 
 interface FriendChallenge { code: string; from: { id: string; name: string }; timeControl: TimeControl; variant: string; yourColor: 'w' | 'b' | 'random' }
 
 export default function AppShell({children}:{children:ReactNode}) {
+  return <ActiveGameProvider><Shell>{children}</Shell></ActiveGameProvider>;
+}
+
+function Shell({children}:{children:ReactNode}) {
   const [mobileOpen,setMobileOpen]=useState(false);
   const [collapsed,setCollapsed]=useState(false);
   const [invites,setInvites]=useState<FriendChallenge[]>([]);
@@ -34,14 +45,30 @@ export default function AppShell({children}:{children:ReactNode}) {
     if(!res.ok){ if(res.activeGameId) return navigate(`/online/game/${res.activeGameId}`); setInviteError(res.error||'Không nhận được lời mời'); setInvites((list)=>list.filter((i)=>i.code!==invite.code)); }
   };
   const decline=(invite:FriendChallenge)=>{ getSocket().emit('friends:challenge-decline',{code:invite.code}); setInvites((list)=>list.filter((i)=>i.code!==invite.code)); };
+  const { aiLocked } = useActiveGameStatus();
+  const locked = aiLocked && isAiPath(location.pathname, location.hash);
+  const fullscreen = useFullscreen();
+  useF11(fullscreen.toggle, fullscreen.supported);
+  const focus = fullscreen.active && isBoardPage(location.pathname);
+  const page = locked ? <AiLockScreen/> : children;
   const colorText=(c:FriendChallenge['yourColor'])=>c==='w'?'bạn cầm Trắng':c==='b'?'bạn cầm Đen':'màu ngẫu nhiên';
-  return <div className="min-h-screen bg-[#181818] text-white"><Navbar onMenuClick={()=>setMobileOpen(true)}/><Sidebar mobileOpen={mobileOpen} onMobileClose={()=>setMobileOpen(false)} collapsed={collapsed} onCollapsedChange={setCollapsed}/><div className={`flex min-h-screen flex-col pt-16 transition-[padding] duration-200 ${collapsed?'lg:pl-20':'lg:pl-64'}`}><main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 sm:px-6 lg:px-8"><Suspense fallback={<div className="flex min-h-[50vh] items-center justify-center" role="status" aria-label="Đang tải"><div className="h-8 w-8 animate-spin rounded-full border-2 border-white/15 border-t-[#7FA650]"/></div>}>{children}</Suspense></main><div className="px-4 sm:px-6 lg:px-8"><Footer/></div></div>
+  const loading=<div className="flex min-h-[50vh] items-center justify-center" role="status" aria-label="Đang tải"><div className="h-8 w-8 animate-spin rounded-full border-2 border-white/15 border-t-brand-primary"/></div>;
+  return <div className="min-h-screen bg-bg-dark text-white">
+    {focus ? <>
+      <main className="mx-auto flex min-h-screen w-full max-w-[1600px] items-center px-3 py-3 sm:px-6"><div className="w-full"><Suspense fallback={loading}>{page}</Suspense></div></main>
+      <button type="button" onClick={fullscreen.toggle} className="fixed right-3 top-3 z-[60] rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-xs font-semibold text-[#ccc] backdrop-blur hover:text-white">Thoát toàn màn hình <kbd className="ml-1 font-mono text-[10px] text-[#888]">Esc</kbd></button>
+    </> : <>
+      <Navbar onMenuClick={()=>setMobileOpen(true)}/><Sidebar mobileOpen={mobileOpen} onMobileClose={()=>setMobileOpen(false)} collapsed={collapsed} onCollapsedChange={setCollapsed}/>
+      <div className={`flex min-h-screen flex-col pt-16 pb-[calc(4rem+env(safe-area-inset-bottom))] transition-[padding] duration-200 lg:pb-0 ${collapsed?'lg:pl-20':'lg:pl-64'}`}><main className="mx-auto w-full max-w-[1440px] flex-1 px-3 py-3 sm:px-6 sm:py-4 lg:px-8"><Suspense fallback={loading}>{page}</Suspense></main><div className="px-4 sm:px-6 lg:px-8"><Footer/></div></div>
+      <MobileTabBar onMore={()=>setMobileOpen(true)}/>
+    </>}
+    <ActiveGameNotice/>
     {(invites.length>0||inviteError)&&<div className="fixed bottom-4 right-4 z-[60] w-[min(360px,calc(100vw-2rem))] space-y-2">
       {inviteError&&<div className="flex items-start gap-2 rounded-xl border border-[#D9534F]/40 bg-[#2a1d1d] p-3 text-sm text-[#ef8d89] shadow-xl"><span className="flex-1">{inviteError}</span><button onClick={()=>setInviteError('')}><X size={16}/></button></div>}
-      {invites.map((invite)=><div key={invite.code} className="rounded-xl border border-[#7FA650]/40 bg-[#202020] p-3 shadow-xl">
-        <div className="flex items-center gap-2 text-sm font-bold"><Swords size={16} className="text-[#7FA650]"/>{invite.from.name} mời bạn chơi</div>
+      {invites.map((invite)=><div key={invite.code} className="rounded-xl border border-brand-primary/40 bg-bg-card p-3 shadow-xl">
+        <div className="flex items-center gap-2 text-sm font-bold"><Swords size={16} className="text-brand-primary"/>{invite.from.name} mời bạn chơi</div>
         <div className="mt-1 text-xs text-[#999]">{formatTimeControl(invite.timeControl)}{invite.variant==='chess960'?' · Chess960':invite.variant==='custom'?' · Thế cờ tự xếp':''} · {colorText(invite.yourColor)}</div>
-        <div className="mt-2 flex gap-2"><button onClick={()=>void accept(invite)} className="flex-1 rounded-lg bg-[#7FA650] py-1.5 text-sm font-semibold text-[#111] hover:bg-[#91b963]">Chơi</button><button onClick={()=>decline(invite)} className="flex-1 rounded-lg border border-white/10 py-1.5 text-sm text-[#ccc] hover:bg-white/[0.05]">Từ chối</button></div>
+        <div className="mt-2 flex gap-2"><button onClick={()=>void accept(invite)} className="flex-1 rounded-lg bg-brand-primary py-1.5 text-sm font-semibold text-[#111] hover:bg-brand-primary-hover">Chơi</button><button onClick={()=>decline(invite)} className="flex-1 rounded-lg border border-white/10 py-1.5 text-sm text-[#ccc] hover:bg-white/[0.05]">Từ chối</button></div>
       </div>)}
     </div>}
   </div>;

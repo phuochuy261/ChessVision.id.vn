@@ -36,6 +36,8 @@ interface Identity {
 interface Seat extends Identity {
   sockets: Set<string>;
   disconnectTimer: NodeJS.Timeout | null;
+  /** When an away player loses if they have not come back (ms epoch). */
+  awayDeadline: number | null;
 }
 
 type Variant = "standard" | "chess960" | "custom";
@@ -83,6 +85,9 @@ interface LiveGame {
   endedAt: number | null;
   tournament: TournamentRef | null;
   lagQuota: Record<Color, number>;
+  /** Clocks frozen because this player left; moves wait until they return. */
+  pause: { color: Color; endsAt: number; startedAt: number; counted: boolean } | null;
+  pausesUsed: Record<Color, number>;
 }
 
 interface Seek {
@@ -118,6 +123,8 @@ const FIRST_MOVE_MS = 30_000;
  * The same allowance delays flagging a player whose move may still be on its way.
  */
 const LAG_MAX_PER_MOVE_MS = 500;
+/** Every move costs at least this much, premoves included (0.1 s), so a long premove chain can still flag. */
+const MIN_MOVE_COST_MS = 100;
 const LAG_QUOTA_START_MS = 1000;
 const LAG_QUOTA_GAIN_MS = 150;
 const LAG_QUOTA_MAX_MS = 2000;
@@ -133,7 +140,16 @@ function seatLag(seat: { sockets: Set<string> }): number {
   }
   return best === null ? 0 : Math.round(best / 2);
 }
-const RECONNECT_GRACE_MS = 60_000;
+/**
+ * A player who leaves the game (closes the tab, loses the connection or opens
+ * another page of the site) has RECONNECT_GRACE_MS to come back or loses.
+ * Meanwhile the game is paused: both clocks stop and no one can move, so the
+ * opponent does not lose time to someone else's network. Each player can pause
+ * a game at most MAX_PAUSES times, so leaving cannot be used to stop the clock
+ * to think; after that the clock keeps running while they are away.
+ */
+const RECONNECT_GRACE_MS = 30_000;
+const MAX_PAUSES = 2;
 const ENDED_GAME_TTL_MS = 30 * 60_000;
 const CHALLENGE_TTL_MS = 30 * 60_000;
 
@@ -204,13 +220,16 @@ function parseCustomFen(raw: unknown): { fen: string } | { error: string } {
 }
 
 function remaining(game: LiveGame, color: Color, now = Date.now()): number {
-  if (game.status !== "playing" || !clocksRunning(game) || game.chess.turn() !== color) return game.clocks[color];
+  if (game.pause || game.status !== "playing" || !clocksRunning(game) || game.chess.turn() !== color) return game.clocks[color];
   return Math.max(0, game.clocks[color] - (now - game.turnStartedAt));
 }
 
 function snapshot(game: LiveGame) {
   const now = Date.now();
-  const seat = (s: Seat) => ({ name: s.name, isGuest: !s.userId, connected: s.sockets.size > 0, pingMs: s.sockets.size ? seatLag(s) * 2 || null : null });
+  const seat = (s: Seat) => ({
+    name: s.name, isGuest: !s.userId, connected: s.sockets.size > 0, pingMs: s.sockets.size ? seatLag(s) * 2 || null : null,
+    awayMs: s.awayDeadline && game.status === "playing" ? Math.max(0, s.awayDeadline - now) : null,
+  });
   return {
     id: game.id,
     fen: game.chess.fen(),
@@ -227,7 +246,7 @@ function snapshot(game: LiveGame) {
     clock: {
       whiteMs: remaining(game, "w", now),
       blackMs: remaining(game, "b", now),
-      running: game.status === "playing" && clocksRunning(game) ? game.chess.turn() : null,
+      running: game.status === "playing" && clocksRunning(game) && !game.pause ? game.chess.turn() : null,
       firstMoveDeadlineMs: game.status === "playing" && !clocksRunning(game)
         ? Math.max(0, FIRST_MOVE_MS - (now - game.turnStartedAt))
         : null,
@@ -237,6 +256,8 @@ function snapshot(game: LiveGame) {
     termination: game.termination,
     drawOffer: game.drawOffer,
     tournament: game.tournament,
+    pause: game.pause && game.status === "playing" ? { color: game.pause.color, remainingMs: Math.max(0, game.pause.endsAt - now) } : null,
+    pausesLeft: { w: Math.max(0, MAX_PAUSES - game.pausesUsed.w), b: Math.max(0, MAX_PAUSES - game.pausesUsed.b) },
   };
 }
 
@@ -253,7 +274,26 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     maxHttpBufferSize: 16 * 1024,
   });
 
-  const broadcastState = (game: LiveGame) => io.to(`game:${game.id}`).emit("game:state", snapshot(game));
+  /**
+   * Every page of the site (not only the game page) learns whether its player
+   * has a game in progress, and how long they have left to come back to it.
+   */
+  const activeSummary = (game: LiveGame, color: Color) => {
+    const seat = seatOf(game, color);
+    return {
+      gameId: game.id,
+      playing: game.status === "playing",
+      color,
+      opponent: seatOf(game, other(color)).name,
+      awayMs: seat.awayDeadline && game.status === "playing" ? Math.max(0, seat.awayDeadline - Date.now()) : null,
+      result: game.result,
+      termination: game.termination,
+    };
+  };
+  const broadcastState = (game: LiveGame) => {
+    io.to(`game:${game.id}`).emit("game:state", snapshot(game));
+    for (const color of ["w", "b"] as Color[]) io.to(`player:${seatOf(game, color).id}`).emit("game:active", activeSummary(game, color));
+  };
 
   const lobbyStats = () => {
     const bySeek: Record<string, number> = {};
@@ -275,7 +315,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
   const scheduleTimer = (game: LiveGame) => {
     if (game.timer) clearTimeout(game.timer);
     game.timer = null;
-    if (game.status !== "playing") return;
+    if (game.status !== "playing" || game.pause) return;
     const turn = game.chess.turn();
     if (!clocksRunning(game)) {
       const wait = Math.max(0, FIRST_MOVE_MS - (Date.now() - game.turnStartedAt));
@@ -312,6 +352,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     }
     const now = Date.now();
     for (const color of ["w", "b"] as Color[]) game.clocks[color] = remaining(game, color, now);
+    game.pause = null;
     game.status = "ended";
     game.result = result;
     game.termination = termination;
@@ -322,6 +363,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     for (const seat of [game.white, game.black]) {
       if (seat.disconnectTimer) clearTimeout(seat.disconnectTimer);
       seat.disconnectTimer = null;
+      seat.awayDeadline = null;
       if (activeGameByPlayer.get(seat.id) === game.id) activeGameByPlayer.delete(seat.id);
     }
     broadcastState(game);
@@ -369,6 +411,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     ...identity,
     sockets: new Set([socketId]),
     disconnectTimer: null,
+    awayDeadline: null,
   });
 
   function startGame(a: { identity: Identity; socketId: string }, b: { identity: Identity; socketId: string }, timeControl: TimeControl, setup: GameSetup = { variant: "standard", fen: null }, aColor: Color | "random" = "random") {
@@ -383,8 +426,8 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     const id = crypto.randomUUID();
     const game: LiveGame = {
       id,
-      white: { ...white, sockets: new Set(), disconnectTimer: null },
-      black: { ...black, sockets: new Set(), disconnectTimer: null },
+      white: { ...white, sockets: new Set(), disconnectTimer: null, awayDeadline: null },
+      black: { ...black, sockets: new Set(), disconnectTimer: null, awayDeadline: null },
       chess: board,
       variant: setup.variant,
       startFen: board.fen(),
@@ -401,6 +444,8 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       endedAt: null,
       tournament,
       lagQuota: { w: LAG_QUOTA_START_MS, b: LAG_QUOTA_START_MS },
+      pause: null,
+      pausesUsed: { w: 0, b: 0 },
     };
     games.set(id, game);
     for (const side of [whiteSide, blackSide]) {
@@ -427,15 +472,56 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     return id;
   }
 
+  /** Freeze both clocks while `color` is away (after both sides have moved). */
+  function pauseGame(game: LiveGame, color: Color, endsAt: number, counted: boolean) {
+    if (game.status !== "playing" || game.pause || !clocksRunning(game)) return;
+    if (counted && game.pausesUsed[color] >= MAX_PAUSES) return;
+    const now = Date.now();
+    const turn = game.chess.turn();
+    game.clocks[turn] = remaining(game, turn, now);
+    game.turnStartedAt = now;
+    game.pause = { color, endsAt, startedAt: now, counted };
+    if (counted) game.pausesUsed[color] += 1;
+    scheduleTimer(game);
+  }
+
+  function resumeGame(game: LiveGame) {
+    if (!game.pause) return;
+    game.pause = null;
+    game.turnStartedAt = Date.now();
+    // Still paused if the other player is away too.
+    for (const color of ["w", "b"] as Color[]) {
+      const seat = seatOf(game, color);
+      if (seat.awayDeadline) { pauseGame(game, color, seat.awayDeadline, false); break; }
+    }
+    scheduleTimer(game);
+  }
+
   function markDisconnected(game: LiveGame, color: Color) {
     const seat = seatOf(game, color);
     if (seat.sockets.size > 0 || seat.disconnectTimer) return;
+    seat.awayDeadline = Date.now() + RECONNECT_GRACE_MS;
+    pauseGame(game, color, seat.awayDeadline, true);
     seat.disconnectTimer = setTimeout(() => {
       seat.disconnectTimer = null;
+      seat.awayDeadline = null;
       if (game.status !== "playing" || seat.sockets.size > 0) return;
       if (plyOf(game) < 2) void endGame(game, "*", "Ván bị hủy: người chơi rời đi");
-      else void endGame(game, color === "w" ? "0-1" : "1-0", `${color === "w" ? "Trắng" : "Đen"} rời ván`);
+      else void endGame(game, color === "w" ? "0-1" : "1-0", `${color === "w" ? "Trắng" : "Đen"} rời trận quá 30 giây`);
     }, RECONNECT_GRACE_MS);
+  }
+
+  /** A player is back in the game: cancel the forfeit and resume the clocks. */
+  function markReturned(game: LiveGame, color: Color) {
+    const seat = seatOf(game, color);
+    if (seat.disconnectTimer) clearTimeout(seat.disconnectTimer);
+    seat.disconnectTimer = null;
+    seat.awayDeadline = null;
+    if (game.pause?.color === color) {
+      // A blip (page reload, switching between games) does not use up a pause.
+      if (game.pause.counted && Date.now() - game.pause.startedAt < 3000) game.pausesUsed[color] = Math.max(0, game.pausesUsed[color] - 1);
+      resumeGame(game);
+    }
   }
 
   const onlineIds = () => {
@@ -468,6 +554,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
   io.on("connection", async (socket) => {
     const identity = await identify(socket);
     socket.data.identity = identity;
+    socket.join(`player:${identity.id}`);
     attachTournamentSocket(socket, identity);
     if (identity.userId) {
       socket.join(`user:${identity.userId}`);
@@ -488,6 +575,12 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     const pingTimer = setInterval(ping, PING_INTERVAL_MS);
     socket.on("disconnect", () => { clearInterval(pingTimer); socketRtt.delete(socket.id); });
     socket.emit("me", { id: identity.id, name: identity.name, isGuest: !identity.userId, isAdmin: Boolean(identity.isAdmin), activeGameId: activeGameByPlayer.get(identity.id) || null });
+    socket.on("game:active", (ack) => {
+      const id = activeGameByPlayer.get(identity.id);
+      const game = id ? games.get(id) : undefined;
+      const color = game ? colorOf(game, identity.id) : null;
+      reply(ack, game && color ? activeSummary(game, color) : { gameId: null });
+    });
     emitLobbyStats();
 
     const activeGame = () => {
@@ -676,8 +769,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       if (color) {
         const seat = seatOf(game, color);
         seat.sockets.add(socket.id);
-        if (seat.disconnectTimer) clearTimeout(seat.disconnectTimer);
-        seat.disconnectTimer = null;
+        if (game.status === "playing") markReturned(game, color);
         broadcastState(game);
       }
       reply(ack, { ok: true, color, state: snapshot(game) });
@@ -688,6 +780,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       if ("error" in found) return reply(ack, { ok: false, error: found.error });
       const { game, color } = found;
       if (game.status !== "playing") return reply(ack, { ok: false, error: "Ván cờ đã kết thúc" });
+      if (game.pause) return reply(ack, { ok: false, error: "Trận đang tạm dừng, chờ người chơi quay lại", state: snapshot(game) });
       if (game.chess.turn() !== color) return reply(ack, { ok: false, error: "Chưa tới lượt bạn" });
 
       const now = Date.now();
@@ -696,6 +789,18 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       if (running && remaining(game, color, now) + lag <= 0) {
         scheduleTimer(game);
         return reply(ack, { ok: false, error: "Hết giờ" });
+      }
+      // Not even the minimum 0.1 s left for this move: the player flags.
+      if (running) {
+        const cost = Math.max(MIN_MOVE_COST_MS, (now - game.turnStartedAt) - lag);
+        if (game.clocks[color] - cost <= 0) {
+          game.clocks[color] = 0;
+          game.turnStartedAt = now;
+          const winner = other(color);
+          reply(ack, { ok: false, error: "Hết giờ" });
+          if (!hasMatingMaterial(game.chess, winner)) return void endGame(game, "1/2-1/2", `${color === "w" ? "Trắng" : "Đen"} hết giờ, đối thủ không đủ quân chiếu hết`);
+          return void endGame(game, winner === "w" ? "1-0" : "0-1", `${color === "w" ? "Trắng" : "Đen"} hết giờ`);
+        }
       }
       let move;
       try {
@@ -709,7 +814,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
         const elapsed = now - game.turnStartedAt;
         const compensation = Math.min(lag, elapsed);
         game.lagQuota[color] = Math.min(LAG_QUOTA_MAX_MS, game.lagQuota[color] - compensation + LAG_QUOTA_GAIN_MS);
-        game.clocks[color] = Math.max(0, game.clocks[color] - (elapsed - compensation)) + game.timeControl.increment * 1000;
+        game.clocks[color] = Math.max(0, game.clocks[color] - Math.max(MIN_MOVE_COST_MS, elapsed - compensation)) + game.timeControl.increment * 1000;
       }
       game.turnStartedAt = now;
       game.lastMove = { from: move.from, to: move.to };
@@ -755,6 +860,18 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
         if (game.drawOffer === other(color)) game.drawOffer = null;
       }
       reply(ack, { ok: true });
+      broadcastState(game);
+    });
+
+    // The player opened another page of the site: same as leaving the game.
+    socket.on("game:leave", (raw) => {
+      const game = games.get(String(raw?.gameId || ""));
+      if (!game) return;
+      socket.leave(`game:${game.id}`);
+      const color = colorOf(game, identity.id);
+      if (!color || game.status !== "playing") return;
+      seatOf(game, color).sockets.delete(socket.id);
+      markDisconnected(game, color);
       broadcastState(game);
     });
 

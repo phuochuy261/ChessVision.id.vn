@@ -18,7 +18,7 @@ export interface TournamentFormValues {
   joinAsPlayer: boolean;
 }
 
-const inputClass = 'h-10 w-full rounded-lg border border-white/10 bg-[#181818] px-3 text-sm text-white outline-none transition placeholder:text-[#666] focus:border-[#7FA650]/70';
+const inputClass = 'h-10 w-full rounded-lg border border-white/10 bg-bg-dark px-3 text-sm text-white outline-none transition placeholder:text-[#666] focus:border-brand-primary/70';
 const labelClass = 'mb-1 block text-xs font-semibold text-[#aaa]';
 
 export function defaultTournamentValues(): TournamentFormValues {
@@ -80,7 +80,7 @@ export default function TournamentForm({
           <legend className={labelClass}>Thể thức</legend>
           <div className="grid gap-2 sm:grid-cols-3">
             {(Object.keys(FORMAT_INFO) as TournamentFormat[]).map((format) => (
-              <label key={format} className={`cursor-pointer rounded-xl border p-3 transition ${values.format === format ? 'border-[#7FA650] bg-[#7FA650]/10' : 'border-white/10 bg-[#1d1d1d] hover:border-white/20'}`}>
+              <label key={format} className={`cursor-pointer rounded-xl border p-3 transition ${values.format === format ? 'border-brand-primary bg-brand-primary/10' : 'border-white/10 bg-bg-sunken hover:border-white/20'}`}>
                 <input type="radio" name="format" value={format} checked={values.format === format} onChange={() => { set('format', format); if (format === 'round_robin') { set('rounds', 1); set('maxPlayers', Math.min(values.maxPlayers, 10)); } if (format === 'swiss') set('rounds', 5); }} className="sr-only" />
                 <div className="text-sm font-bold text-white">{FORMAT_INFO[format].label}</div>
                 <div className="mt-1 text-[11px] leading-snug text-[#999]">{FORMAT_INFO[format].description}</div>
@@ -95,9 +95,9 @@ export default function TournamentForm({
         <div className="flex flex-wrap gap-1.5">
           {PRESETS.map((tc) => {
             const active = !customTime && tc.initial === values.timeControl.initial && tc.increment === values.timeControl.increment;
-            return <button key={`${tc.initial}+${tc.increment}`} type="button" onClick={() => { setCustomTime(false); set('timeControl', tc); }} className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${active ? 'border-[#7FA650] bg-[#7FA650]/15 text-[#b7d798]' : 'border-white/10 bg-[#1d1d1d] text-[#ccc] hover:border-white/20'}`}>{formatTimeControl(tc)}</button>;
+            return <button key={`${tc.initial}+${tc.increment}`} type="button" onClick={() => { setCustomTime(false); set('timeControl', tc); }} className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${active ? 'border-brand-primary bg-brand-primary/15 text-[#b7d798]' : 'border-white/10 bg-bg-sunken text-[#ccc] hover:border-white/20'}`}>{formatTimeControl(tc)}</button>;
           })}
-          <button type="button" onClick={() => setCustomTime(true)} className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${customTime ? 'border-[#7FA650] bg-[#7FA650]/15 text-[#b7d798]' : 'border-white/10 bg-[#1d1d1d] text-[#ccc] hover:border-white/20'}`}>Tùy chỉnh</button>
+          <button type="button" onClick={() => setCustomTime(true)} className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${customTime ? 'border-brand-primary bg-brand-primary/15 text-[#b7d798]' : 'border-white/10 bg-bg-sunken text-[#ccc] hover:border-white/20'}`}>Tùy chỉnh</button>
         </div>
         {customTime && (
           <div className="mt-2 grid grid-cols-2 gap-2">
@@ -142,11 +142,11 @@ export default function TournamentForm({
         )}
       </div>
 
-      <div className="rounded-xl border border-white/10 bg-[#1d1d1d] p-3">
+      <div className="rounded-xl border border-white/10 bg-bg-sunken p-3">
         <div className="flex items-center gap-2 text-xs font-semibold text-[#aaa]"><CalendarClock size={15} /> Giờ bắt đầu</div>
         <div className="mt-2 flex flex-wrap gap-2">
-          <button type="button" onClick={() => setScheduled(false)} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${!scheduled ? 'border-[#7FA650] bg-[#7FA650]/15 text-[#b7d798]' : 'border-white/10 text-[#ccc]'}`}>Chủ giải bấm bắt đầu</button>
-          <button type="button" onClick={() => { setScheduled(true); if (!values.startsAt) set('startsAt', toLocalInput(Date.now() + 15 * 60_000)); }} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${scheduled ? 'border-[#7FA650] bg-[#7FA650]/15 text-[#b7d798]' : 'border-white/10 text-[#ccc]'}`}>Hẹn giờ tự bắt đầu</button>
+          <button type="button" onClick={() => setScheduled(false)} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${!scheduled ? 'border-brand-primary bg-brand-primary/15 text-[#b7d798]' : 'border-white/10 text-[#ccc]'}`}>Chủ giải bấm bắt đầu</button>
+          <button type="button" onClick={() => { setScheduled(true); if (!values.startsAt) set('startsAt', toLocalInput(Date.now() + 15 * 60_000)); }} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${scheduled ? 'border-brand-primary bg-brand-primary/15 text-[#b7d798]' : 'border-white/10 text-[#ccc]'}`}>Hẹn giờ tự bắt đầu</button>
         </div>
         {scheduled && <input type="datetime-local" required value={values.startsAt ?? ''} onChange={(e) => set('startsAt', e.target.value)} className={`${inputClass} mt-2`} />}
         <p className="mt-2 text-[11px] text-[#777]">Dù hẹn giờ, chủ giải vẫn có thể bấm "Bắt đầu ngay" hoặc đổi giờ trước khi giải bắt đầu.</p>
@@ -156,7 +156,7 @@ export default function TournamentForm({
         <label className={labelClass} htmlFor="t-pass"><Lock size={12} className="mr-1 inline" />Mật khẩu vào giải (để trống nếu công khai)</label>
         {mode === 'edit' && (
           <label className="mb-1.5 flex items-center gap-2 text-xs text-[#aaa]">
-            <input type="checkbox" checked={changePassword} onChange={(e) => setChangePassword(e.target.checked)} className="accent-[#7FA650]" />
+            <input type="checkbox" checked={changePassword} onChange={(e) => setChangePassword(e.target.checked)} className="accent-brand-primary" />
             Đổi mật khẩu {hasPassword ? '(đang có mật khẩu)' : '(đang công khai)'}
           </label>
         )}
@@ -165,12 +165,12 @@ export default function TournamentForm({
 
       <div>
         <label className={labelClass} htmlFor="t-desc">Mô tả (không bắt buộc)</label>
-        <textarea id="t-desc" maxLength={500} rows={2} value={values.description} onChange={(e) => set('description', e.target.value)} placeholder="Luật riêng, giải thưởng, nhóm chat…" className="w-full rounded-lg border border-white/10 bg-[#181818] px-3 py-2 text-sm text-white outline-none placeholder:text-[#666] focus:border-[#7FA650]/70" />
+        <textarea id="t-desc" maxLength={500} rows={2} value={values.description} onChange={(e) => set('description', e.target.value)} placeholder="Luật riêng, giải thưởng, nhóm chat…" className="w-full rounded-lg border border-white/10 bg-bg-dark px-3 py-2 text-sm text-white outline-none placeholder:text-[#666] focus:border-brand-primary/70" />
       </div>
 
       {mode === 'create' && (
         <label className="flex items-center gap-2 text-sm text-[#ccc]">
-          <input type="checkbox" checked={values.joinAsPlayer} onChange={(e) => set('joinAsPlayer', e.target.checked)} className="h-4 w-4 accent-[#7FA650]" />
+          <input type="checkbox" checked={values.joinAsPlayer} onChange={(e) => set('joinAsPlayer', e.target.checked)} className="h-4 w-4 accent-brand-primary" />
           Tôi cũng tham gia thi đấu
         </label>
       )}

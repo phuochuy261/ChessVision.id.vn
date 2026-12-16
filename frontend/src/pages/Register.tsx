@@ -46,11 +46,11 @@ export default function Register() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#181818] px-4 py-8">
-      <div className="ui-fade-in w-full max-w-[420px] rounded-2xl border border-white/[0.08] bg-[#232323] p-7 shadow-[0_24px_80px_rgba(0,0,0,.28)] sm:p-9">
+    <div className="flex min-h-screen items-center justify-center bg-bg-dark px-4 py-8">
+      <div className="ui-fade-in w-full max-w-[420px] rounded-2xl border border-white/[0.08] bg-bg-panel p-7 shadow-[0_24px_80px_rgba(0,0,0,.28)] sm:p-9">
         <div className="text-center mb-8">
           <h2 className="flex items-center justify-center gap-2.5 text-2xl font-bold tracking-tight text-white">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#7FA650] text-base font-black text-[#151515]">C</span> ChessVision
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-primary text-base font-black text-[#151515]">C</span> ChessVision
           </h2>
           <p className="text-gray-400 mt-2">Đăng ký tài khoản mới</p>
         </div>

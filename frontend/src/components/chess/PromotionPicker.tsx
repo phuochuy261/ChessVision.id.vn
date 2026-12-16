@@ -25,7 +25,7 @@ export default function PromotionPicker({ color, square, orientation, onSelect }
 
   return (
     <div
-      className="absolute z-30 w-[min(15rem,92%)] animate-[promotion-in_200ms_ease-out] rounded-xl border border-white/15 bg-[#232323]/98 p-2 shadow-2xl backdrop-blur"
+      className="absolute z-30 w-[min(15rem,92%)] animate-[promotion-in_200ms_ease-out] rounded-xl border border-white/15 bg-bg-panel/98 p-2 shadow-2xl backdrop-blur"
       style={{
         left: `${anchor}%`,
         transformOrigin: opensBelow ? 'top center' : 'bottom center',
@@ -48,7 +48,7 @@ export default function PromotionPicker({ color, square, orientation, onSelect }
               title={LABELS[piece]}
               aria-label={`Phong cấp thành ${LABELS[piece]}`}
               onClick={() => onSelect(piece)}
-              className="aspect-square rounded-lg border border-transparent bg-white/5 p-1 transition duration-200 hover:-translate-y-0.5 hover:border-[#7FA650]/70 hover:bg-[#7FA650]/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7FA650]"
+              className="aspect-square rounded-lg border border-transparent bg-white/5 p-1 transition duration-200 hover:-translate-y-0.5 hover:border-brand-primary/70 hover:bg-brand-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
             >
               {Piece ? <Piece svgStyle={{ width: '100%', height: '100%' }} /> : null}
             </button>

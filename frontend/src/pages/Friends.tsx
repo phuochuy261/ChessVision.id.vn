@@ -15,8 +15,8 @@ const Avatar = ({ p }: { p: Person }) => (
   <div className="relative h-10 w-10 shrink-0">
     {p.avatarUrl
       ? <img src={p.avatarUrl} alt="" className="h-10 w-10 rounded-full object-cover" />
-      : <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#7FA650]/20 text-sm font-bold text-[#a8ca82]">{p.name.slice(0, 1).toUpperCase()}</div>}
-    <span className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-[#202020] ${p.online ? 'bg-[#7FA650]' : 'bg-[#555]'}`} />
+      : <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-primary/20 text-sm font-bold text-[#a8ca82]">{p.name.slice(0, 1).toUpperCase()}</div>}
+    <span className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-[#202020] ${p.online ? 'bg-brand-primary' : 'bg-[#555]'}`} />
   </div>
 );
 
@@ -109,8 +109,8 @@ export default function Friends() {
 
   if (isGuest) {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-white/10 bg-[#202020] p-8 text-center">
-        <Users className="mx-auto text-[#7FA650]" size={36} />
+      <div className="mx-auto max-w-xl rounded-2xl border border-white/10 bg-bg-card p-8 text-center">
+        <Users className="mx-auto text-brand-primary" size={36} />
         <h1 className="mt-3 text-xl font-bold">Bạn bè</h1>
         <p className="mt-2 text-sm text-[#999]">Đăng nhập để kết bạn, mời bạn chơi và xem tỉ số đối đầu.</p>
         <Button variant="primary" className="mt-5" onClick={() => navigate('/login')}>Đăng nhập</Button>
@@ -128,7 +128,7 @@ export default function Friends() {
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <header className="flex items-center gap-3">
-        <Users className="text-[#7FA650]" />
+        <Users className="text-brand-primary" />
         <div>
           <h1 className="text-2xl font-bold">Bạn bè</h1>
           <p className="text-sm text-[#999]">Kết bạn, mời chơi trực tiếp và xem tổng tỉ số giữa hai người.</p>
@@ -136,10 +136,10 @@ export default function Friends() {
       </header>
 
       {error && <div role="alert" className="rounded-lg border border-[#D9534F]/30 bg-[#D9534F]/10 px-3 py-2 text-sm text-[#ef8d89]">{error}</div>}
-      {sent && <div className="flex items-center justify-between rounded-lg border border-[#7FA650]/30 bg-[#7FA650]/10 px-3 py-2 text-sm text-[#cfe6b4]">Đã gửi lời mời tới {sent}. Ván sẽ tự mở khi bạn ấy đồng ý.<button onClick={() => setSent(null)}><X size={16} /></button></div>}
+      {sent && <div className="flex items-center justify-between rounded-lg border border-brand-primary/30 bg-brand-primary/10 px-3 py-2 text-sm text-[#cfe6b4]">Đã gửi lời mời tới {sent}. Ván sẽ tự mở khi bạn ấy đồng ý.<button onClick={() => setSent(null)}><X size={16} /></button></div>}
 
-      <section className="rounded-2xl border border-white/10 bg-[#202020] p-4">
-        <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#181818] px-3">
+      <section className="rounded-2xl border border-white/10 bg-bg-card p-4">
+        <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-bg-dark px-3">
           <Search size={17} className="text-[#777]" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm theo tên, tên đăng nhập hoặc email…" className="h-11 w-full bg-transparent text-sm outline-none" />
         </label>
@@ -158,7 +158,7 @@ export default function Friends() {
       </section>
 
       {data.incoming.length > 0 && (
-        <section className="rounded-2xl border border-[#7FA650]/25 bg-[#7FA650]/[0.05] p-4">
+        <section className="rounded-2xl border border-brand-primary/25 bg-brand-primary/[0.05] p-4">
           <h2 className="mb-2 text-sm font-bold text-[#cfe6b4]">Lời mời kết bạn ({data.incoming.length})</h2>
           <ul className="space-y-2">
             {data.incoming.map((p) => (
@@ -173,7 +173,7 @@ export default function Friends() {
         </section>
       )}
 
-      <section className="rounded-2xl border border-white/10 bg-[#202020] p-4">
+      <section className="rounded-2xl border border-white/10 bg-bg-card p-4">
         <h2 className="mb-2 text-sm font-bold">Bạn bè ({data.friends.length})</h2>
         {loading ? <p className="py-6 text-center text-sm text-[#888]">Đang tải…</p> : data.friends.length === 0 ? (
           <p className="py-6 text-center text-sm text-[#888]">Chưa có bạn nào. Tìm tên ở ô phía trên để kết bạn.</p>
@@ -210,22 +210,22 @@ export default function Friends() {
 
       {inviting && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setInviting(null)}>
-          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#202020] p-5" onClick={(e) => e.stopPropagation()}>
+          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-bg-card p-5" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-lg font-bold">Mời {inviting.name} chơi</h2>
             <p className="mt-1 text-xs text-[#888]">Muốn chơi bàn cờ tự xếp? Tạo lời mời ở mục Chơi online rồi gửi link.</p>
             <div className="mt-4 grid grid-cols-4 gap-1.5">
               {PRESETS.map((p) => (
-                <button key={tcKey(p)} onClick={() => setTc(p)} className={`rounded-lg border py-2 text-sm font-semibold ${tcKey(p) === tcKey(tc) ? 'border-[#7FA650] bg-[#7FA650]/15 text-[#cfe6b4]' : 'border-white/10 bg-[#2a2a2a] text-[#ccc]'}`}>{formatTimeControl(p)}</button>
+                <button key={tcKey(p)} onClick={() => setTc(p)} className={`rounded-lg border py-2 text-sm font-semibold ${tcKey(p) === tcKey(tc) ? 'border-brand-primary bg-brand-primary/15 text-[#cfe6b4]' : 'border-white/10 bg-bg-panel-light text-[#ccc]'}`}>{formatTimeControl(p)}</button>
               ))}
             </div>
             <div className="mt-3 flex gap-1.5">
               {([['random', 'Ngẫu nhiên'], ['w', 'Cầm Trắng'], ['b', 'Cầm Đen']] as const).map(([value, label]) => (
-                <button key={value} onClick={() => setColor(value)} className={`flex-1 rounded-lg border py-2 text-sm ${color === value ? 'border-[#7FA650] bg-[#7FA650]/15 text-[#cfe6b4]' : 'border-white/10 bg-[#2a2a2a] text-[#ccc]'}`}>{label}</button>
+                <button key={value} onClick={() => setColor(value)} className={`flex-1 rounded-lg border py-2 text-sm ${color === value ? 'border-brand-primary bg-brand-primary/15 text-[#cfe6b4]' : 'border-white/10 bg-bg-panel-light text-[#ccc]'}`}>{label}</button>
               ))}
             </div>
             <div className="mt-3 flex gap-1.5">
               {([['standard', 'Cờ vua thường'], ['chess960', 'Chess960']] as const).map(([value, label]) => (
-                <button key={value} onClick={() => setVariant(value)} className={`flex-1 rounded-lg border py-2 text-sm ${variant === value ? 'border-[#7FA650] bg-[#7FA650]/15 text-[#cfe6b4]' : 'border-white/10 bg-[#2a2a2a] text-[#ccc]'}`}>{label}</button>
+                <button key={value} onClick={() => setVariant(value)} className={`flex-1 rounded-lg border py-2 text-sm ${variant === value ? 'border-brand-primary bg-brand-primary/15 text-[#cfe6b4]' : 'border-white/10 bg-bg-panel-light text-[#ccc]'}`}>{label}</button>
               ))}
             </div>
             <div className="mt-5 flex justify-end gap-2">
@@ -238,12 +238,12 @@ export default function Friends() {
 
       {h2h && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setH2h(null)}>
-          <div className="max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-[#202020] p-5" onClick={(e) => e.stopPropagation()}>
+          <div className="max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-bg-card p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold">Bạn vs {h2h.friend.name}</h2>
               <button onClick={() => setH2h(null)}><X size={18} /></button>
             </div>
-            <div className="my-3 rounded-xl bg-[#181818] p-3"><Score r={h2h.friend.record} /></div>
+            <div className="my-3 rounded-xl bg-bg-dark p-3"><Score r={h2h.friend.record} /></div>
             {h2h.games.length === 0 ? <p className="text-sm text-[#888]">Hai bạn chưa đấu ván online nào.</p> : (
               <ul className="divide-y divide-white/[0.06] text-sm">
                 {h2h.games.map((g) => {
@@ -251,7 +251,7 @@ export default function Friends() {
                   const draw = g.result === '1/2-1/2';
                   return (
                     <li key={g.id} className="flex items-center gap-2 py-2">
-                      <span className={`w-14 rounded px-1.5 py-0.5 text-center text-xs font-bold ${draw ? 'bg-white/10 text-[#ccc]' : won ? 'bg-[#7FA650]/20 text-[#a8ca82]' : 'bg-[#D9534F]/15 text-[#ef8d89]'}`}>{draw ? 'Hòa' : won ? 'Thắng' : 'Thua'}</span>
+                      <span className={`w-14 rounded px-1.5 py-0.5 text-center text-xs font-bold ${draw ? 'bg-white/10 text-[#ccc]' : won ? 'bg-brand-primary/20 text-[#a8ca82]' : 'bg-[#D9534F]/15 text-[#ef8d89]'}`}>{draw ? 'Hòa' : won ? 'Thắng' : 'Thua'}</span>
                       <span className="flex-1 truncate">{g.meWhite ? 'Trắng' : 'Đen'} · {g.timeControl} · {g.termination}</span>
                       <span className="text-xs text-[#777]">{new Date(g.createdAt).toLocaleDateString('vi-VN')}</span>
                     </li>

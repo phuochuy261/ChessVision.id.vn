@@ -227,7 +227,7 @@ export default function GameAnalysis() {
   const isMatePosition = useMemo(() => {
     try { return currentMove ? new Chess(currentMove.fenAfter).isCheckmate() : false; } catch { return false; }
   }, [currentMove]);
-  // After checkmate show the result (like Chess.com) instead of "M1".
+  // After checkmate show the result  instead of "M1".
   const evalText = isMatePosition && currentMove ? (currentMove.color === 'w' ? '1-0' : '0-1') : formatEvalText(evalSource?.analysis);
   const qMeta = qualityMeta(currentMove?.analysis?.moveQuality);
   const arrows = useMemo(
@@ -413,7 +413,7 @@ export default function GameAnalysis() {
               <button
                 type="button"
                 onClick={returnToGamePosition}
-                className="absolute left-3 top-3 z-20 flex items-center gap-2 rounded-lg border border-white/15 bg-[#181818]/95 px-3 py-2 text-sm font-semibold text-white shadow-lg backdrop-blur transition hover:bg-[#2b2b2b] cursor-pointer"
+                className="absolute left-3 top-3 z-20 flex items-center gap-2 rounded-lg border border-white/15 bg-bg-dark/95 px-3 py-2 text-sm font-semibold text-white shadow-lg backdrop-blur transition hover:bg-[#2b2b2b] cursor-pointer"
               >
                 <ArrowLeft size={16} />
                 Quay lại thế cờ
@@ -455,7 +455,7 @@ export default function GameAnalysis() {
 
       {/* Review panel: always the height of the board area, only the move list scrolls */}
       <aside
-        className="flex w-full max-w-[560px] flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-[#262522] lg:w-[400px] lg:max-w-none"
+        className="flex w-full max-w-[560px] flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-bg-panel lg:w-[400px] lg:max-w-none"
         style={wide ? { height: panelHeight } : undefined}
       >
         <header className="flex items-center gap-2 border-b border-white/[0.06] px-3 py-2.5">
@@ -471,7 +471,7 @@ export default function GameAnalysis() {
           {(['w', 'b'] as const).map((color) => {
             const acc = color === 'w' ? whiteAcc : blackAcc;
             return (
-              <div key={color} className="bg-[#262522] px-3 py-2">
+              <div key={color} className="bg-bg-panel px-3 py-2">
                 <div className="truncate text-[11px] text-[#999]">{playerName(color === 'w' ? game.white : game.black, color)}</div>
                 <div className={`mt-0.5 inline-block rounded px-2 py-0.5 text-lg font-bold leading-tight ${color === 'w' ? 'bg-[#f0f0f0] text-[#222]' : 'bg-[#1c1c1c] text-white ring-1 ring-white/10'}`}>
                   {acc != null ? acc.toFixed(1) : '—'}
@@ -604,7 +604,7 @@ const QUALITY: Record<string, { label: string; phrase: string; color: string; sy
   Blunder: { label: 'Sai lầm nghiêm trọng', phrase: 'là sai lầm nghiêm trọng', color: '#fa412d', symbol: '??' },
 };
 const QUALITY_ORDER = ['Brilliant', 'Great', 'Best', 'Excellent', 'Good', 'Book', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder'];
-/** Shown with an icon in the move list (like Chess.com); the rest stay plain. */
+/** Shown with an icon in the move list ; the rest stay plain. */
 const LIST_ICON = new Set(['Book', 'Brilliant', 'Great', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder']);
 const LIST_COLOR = new Set(['Brilliant', 'Great', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder']);
 const QUALITY_IS_TOP = new Set(['Book', 'Brilliant', 'Great', 'Best']);
@@ -636,7 +636,7 @@ function NavButton({ children, onClick, title }: { children: ReactNode; onClick:
   );
 }
 
-/** White's expected score after each ply, drawn like Chess.com's evaluation graph. Click to jump. */
+/** White's expected score after each ply, drawn like a classic evaluation graph. Click to jump. */
 function EvalGraph({ moves, ply, onSelect }: { moves: MoveData[]; ply: number; onSelect: (ply: number) => void }) {
   const W = 400, H = 56;
   const points = useMemo(() => {
@@ -722,7 +722,7 @@ function evalWhiteFavoured(move: MoveData): boolean {
   return a.evalType === 'mate' ? a.evalScore > 0 : a.evalScore >= 0;
 }
 
-/** One short sentence like Chess.com's coach. */
+/** One short sentence like a classic coach. */
 function coachLine(move: MoveData): string {
   const a = move.analysis;
   if (!a) return 'Chưa có dữ liệu phân tích.';

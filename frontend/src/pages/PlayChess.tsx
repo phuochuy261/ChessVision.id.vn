@@ -8,9 +8,9 @@ import PromotionPicker from '../components/chess/PromotionPicker';
 import { api, getErrorMessage } from '../lib/api';
 import { requiresPromotion, type PendingPromotion, type PromotionPiece } from '../lib/promotion';
 import { useEngine } from '../context/EngineContext';
-import { canClickWith, canDragWith, useBoardPrefs } from '../lib/boardPrefs';
+import { canClickWith, canDragWith, premoveLimit, useBoardPrefs } from '../lib/boardPrefs';
 import { addMoveHints, PREMOVE_STYLE, SELECTED_STYLE } from '../lib/moveHints';
-import { applyPremoves, boardFromFen, MAX_PREMOVES, premoveDestinations, resolvePremove, toPositionObject, type Premove } from '../lib/premove';
+import { addPremove, applyPremoves, boardFromFen, MAX_PREMOVES, premoveDestinations, resolvePremove, toPositionObject, touchesPremove, type Premove } from '../lib/premove';
 import { endedByMate, playMoveSound, playSound, type MoveSide } from '../lib/sound';
 import { useKingWarning } from '../lib/kingWarning';
 
@@ -96,9 +96,10 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
   const virtualBoard = useMemo(() => applyPremoves(boardFromFen(fen), premoves), [fen, premoves]);
   const kingWarning = useKingWarning();
   const queuePremove = (from: string, to: string) => {
-    if (!premoveMode || from === to || virtualBoard[from]?.color !== 'w' || premoves.length >= MAX_PREMOVES) return false;
-    if (!premoveDestinations(virtualBoard, from).includes(to)) return false;
-    setPremoves((queue) => [...queue, { from, to }]);
+    if (!premoveMode) return false;
+    const queue = addPremove(premoves, boardFromFen(fen), from, to, 'w', premoveLimit(boardPrefs, MAX_PREMOVES));
+    if (!queue) return false;
+    setPremoves(queue);
     setSelectedSquare(null);
     playSound('premove');
     return true;
@@ -258,10 +259,12 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
     return !(mode === 'computer' && piece.color !== 'w');
   };
 
-  // Click-to-move (Chess.com style): click a piece to see its moves, click a dot to play.
+  // Click-to-move (Classic): click a piece to see its moves, click a dot to play.
   const onPlaySquareClick = ({ square }: { square: string }) => {
     if (!canClickWith(boardPrefs.moveMode)) return;
     if (premoveMode && selectedSquare && selectedSquare !== square && queuePremove(selectedSquare, square)) return;
+    // Phones: tap an empty square or a premoved piece to cancel the premoves.
+    if (premoveMode && premoves.length && !selectedSquare && (virtualBoard[square]?.color !== 'w' || touchesPremove(premoves, square))) { cancelPremoves(); return; }
     if (selectedSquare && selectedSquare !== square) {
       const legal = chessRef.current.moves({ square: selectedSquare as Square, verbose: true }).some((move) => move.to === square);
       if (legal) {
@@ -759,7 +762,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
             </div>
             <div className="flex gap-1.5">
               <button type="button" onClick={() => setSetupBoardOrientation((prev) => (prev === 'white' ? 'black' : 'white'))} title={`Xoay góc nhìn (đang ${setupBoardOrientation === 'white' ? 'Trắng' : 'Đen'} ở dưới) — không đổi ô của quân`} aria-label="Xoay góc nhìn" className="rounded-lg border border-border-dark bg-bg-panel-light px-2.5 py-1.5 text-xs font-bold text-white hover:bg-border-dark">⟲ Xoay</button>
-              <button type="button" onClick={rotateSetupPosition180} title="Chuyển mỗi quân sang ô đối diện qua tâm bàn cờ, không đổi màu" className="rounded-lg border border-[#7FA650]/40 bg-[#7FA650]/10 px-2.5 py-1.5 text-xs font-bold text-[#b9d59a] hover:bg-[#7FA650]/20">Đảo 180°</button>
+              <button type="button" onClick={rotateSetupPosition180} title="Chuyển mỗi quân sang ô đối diện qua tâm bàn cờ, không đổi màu" className="rounded-lg border border-brand-primary/40 bg-brand-primary/10 px-2.5 py-1.5 text-xs font-bold text-[#b9d59a] hover:bg-brand-primary/20">Đảo 180°</button>
             </div>
           </div>
 
@@ -772,13 +775,13 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
               </label>
               <button type="button" onClick={() => void pasteImageFromClipboard()} disabled={predictingFen} title="Dán ảnh từ clipboard (Ctrl+V)" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs font-bold text-gray-200 transition hover:bg-white/[0.08] disabled:opacity-50 cursor-pointer whitespace-nowrap"><Clipboard size={14}/> Dán ảnh</button>
             </div>
-            <select value={imageOrientation} onChange={(e) => setImageOrientation(e.target.value as 'auto' | 'white' | 'black')} disabled={predictingFen} aria-label="Góc nhìn của ảnh bàn cờ" className="mt-2 h-8 w-full rounded-lg border border-white/10 bg-[#181818] px-2 text-xs font-semibold text-gray-200 outline-none focus:border-brand-primary/70">
+            <select value={imageOrientation} onChange={(e) => setImageOrientation(e.target.value as 'auto' | 'white' | 'black')} disabled={predictingFen} aria-label="Góc nhìn của ảnh bàn cờ" className="mt-2 h-8 w-full rounded-lg border border-white/10 bg-bg-dark px-2 text-xs font-semibold text-gray-200 outline-none focus:border-brand-primary/70">
               <option value="auto">Hướng ảnh: tự nhận diện</option>
               <option value="white">Hướng ảnh: Trắng ở dưới</option>
               <option value="black">Hướng ảnh: Đen ở dưới</option>
             </select>
             <div className="mt-2 flex gap-2">
-              <input type="text" value={inputFen} onChange={(e) => setInputFen(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') applyFenString(inputFen); }} placeholder="Hoặc dán chuỗi FEN…" aria-label="Chuỗi FEN" className="h-8 min-w-0 flex-1 rounded-lg border border-white/10 bg-[#181818] px-2 text-xs font-mono text-white placeholder-gray-600 outline-none focus:border-brand-primary/70" />
+              <input type="text" value={inputFen} onChange={(e) => setInputFen(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') applyFenString(inputFen); }} placeholder="Hoặc dán chuỗi FEN…" aria-label="Chuỗi FEN" className="h-8 min-w-0 flex-1 rounded-lg border border-white/10 bg-bg-dark px-2 text-xs font-mono text-white placeholder-gray-600 outline-none focus:border-brand-primary/70" />
               <button type="button" onClick={() => applyFenString(inputFen)} className="h-8 rounded-lg border border-white/10 bg-white/[0.06] px-3 text-xs font-bold text-white hover:bg-white/10 cursor-pointer">Áp dụng</button>
             </div>
             {fenMessage && (
@@ -917,7 +920,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
                     </select>
                   )}
                   {mode === 'computer' && (
-                  <div className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${engineSource==='online'?'border-sky-400/25 bg-sky-500/10 text-sky-200':'border-[#7FA650]/30 bg-[#7FA650]/10 text-[#b9d59a]'}`} title="Elo chỉ là mức ước tính; sức mạnh thực tế phụ thuộc độ sâu, thời gian suy nghĩ và phần cứng máy chủ hoặc thiết bị">
+                  <div className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${engineSource==='online'?'border-sky-400/25 bg-sky-500/10 text-sky-200':'border-brand-primary/30 bg-brand-primary/10 text-[#b9d59a]'}`} title="Elo chỉ là mức ước tính; sức mạnh thực tế phụ thuộc độ sâu, thời gian suy nghĩ và phần cứng máy chủ hoặc thiết bị">
                     {engineSource==='online'
                       ? 'Cloud · Elo ước tính 3200+'
                       : `Native · Elo ${BOT_LEVELS.find(level=>level.id===botLevel)?.name.match(/(?:~)?\d+\+?/)?.[0]||'ước tính'}`}
@@ -930,7 +933,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
                 <button onClick={enterSetup} className="h-8 rounded-lg border border-border-dark bg-bg-panel-light px-3 text-xs font-bold text-white cursor-pointer hover:bg-border-dark">Xếp bàn cờ</button>
                 {(mode === 'practice' || !initialFenRef.current.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR')) && (
                   <button onClick={() => setStockfishOn((on) => !on)} className="h-8 rounded-lg border border-border-dark bg-bg-panel-light px-3 text-xs font-bold text-white cursor-pointer hover:bg-border-dark">
-                    Gợi ý: <Circle size={8} fill="currentColor" className={`ml-0.5 inline ${stockfishOn?'text-[#7FA650]':'text-[#777]'}`}/> {stockfishOn ? 'Bật' : 'Tắt'}
+                    Gợi ý: <Circle size={8} fill="currentColor" className={`ml-0.5 inline ${stockfishOn?'text-brand-primary':'text-[#777]'}`}/> {stockfishOn ? 'Bật' : 'Tắt'}
                   </button>
                 )}
               </div>
@@ -945,7 +948,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
             </div>
 
             {premoves.length > 0 && (
-              <div className="mt-1 text-xs font-semibold text-[#e58a83]">{premoves.length} premove: {premoves.map((p) => `${p.from}→${p.to}`).join(', ')} · chuột phải để hủy</div>
+              <div className="mt-1 text-xs font-semibold text-[#e58a83]">{premoves.length} premove: {premoves.map((p) => `${p.from}→${p.to}`).join(', ')} · chuột phải hoặc chạm ô trống để hủy</div>
             )}
 
             {mode === 'practice' && analysis && stockfishOn && (
@@ -991,7 +994,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
                     onChange={(e) => setInputFen(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') applyFenString(inputFen); }}
                     placeholder="Dán chuỗi FEN rồi Enter…"
-                    className="h-8 min-w-0 flex-1 rounded-lg border border-white/10 bg-[#181818] px-2 text-xs font-mono text-white placeholder-gray-600 outline-none transition focus:border-brand-primary/70 focus:ring-2 focus:ring-brand-primary/10"
+                    className="h-8 min-w-0 flex-1 rounded-lg border border-white/10 bg-bg-dark px-2 text-xs font-mono text-white placeholder-gray-600 outline-none transition focus:border-brand-primary/70 focus:ring-2 focus:ring-brand-primary/10"
                   />
                   <button
                     type="button"
@@ -1008,7 +1011,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
                       onChange={(e) => setImageOrientation(e.target.value as 'auto' | 'white' | 'black')}
                       disabled={predictingFen}
                       aria-label="Góc nhìn của ảnh bàn cờ"
-                      className="h-8 min-w-0 rounded-lg border border-white/10 bg-[#181818] px-2 text-xs font-semibold text-gray-200 outline-none focus:border-brand-primary/70"
+                      className="h-8 min-w-0 rounded-lg border border-white/10 bg-bg-dark px-2 text-xs font-semibold text-gray-200 outline-none focus:border-brand-primary/70"
                     >
                       <option value="auto">Ảnh: Tự nhận diện hướng</option>
                       <option value="white">Ảnh: Trắng ở dưới</option>

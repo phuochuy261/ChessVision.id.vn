@@ -1,7 +1,7 @@
 import { Chess, type Square } from 'chess.js';
 
 /**
- * Premoves like Chess.com / Lichess:
+ * Premoves like popular chess sites:
  * - While it is the opponent's turn you can queue several moves.
  * - A premove only has to follow the piece's movement pattern (ignoring other
  *   pieces), so you can premove onto your own piece's square ("recapture"),
@@ -109,3 +109,21 @@ export function resolvePremove(fen: string, premove: Premove): { from: string; t
     return null;
   }
 }
+
+/**
+ * Queue a premove. `limit` comes from the premove setting: 0 = off,
+ * 1 = single (a new premove replaces the queued one), more = a chain.
+ * Returns the new queue, or null when the premove is not allowed.
+ */
+export function addPremove(queue: Premove[], real: VirtualBoard, from: string, to: string, color: Color, limit: number): Premove[] | null {
+  if (limit <= 0 || from === to) return null;
+  const replace = limit === 1 && queue.length >= 1;
+  if (!replace && queue.length >= limit) return null;
+  const base = replace ? [] : queue;
+  const board = applyPremoves(real, base);
+  if (board[from]?.color !== color || !premoveDestinations(board, from).includes(to)) return null;
+  return [...base, { from, to }];
+}
+
+/** Tapping a square that a premove starts from or lands on cancels the queue. */
+export const touchesPremove = (queue: Premove[], square: string) => queue.some((p) => p.from === square || p.to === square);

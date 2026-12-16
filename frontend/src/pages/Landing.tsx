@@ -15,7 +15,7 @@ const FEATURES = [
   { icon: Dices, title: 'Cờ vua 960 (Chess960)', text: 'Biến thể Fischer Random: hàng quân sau xáo trộn ngẫu nhiên, không cần học khai cuộc. Chơi online hoặc mời bạn.', to: '/online' },
   { icon: Bot, title: 'Đấu với máy Stockfish', text: 'Năm mức độ từ người mới (~800) đến Stockfish 18 mạnh nhất, có premove và gợi ý nước đi khi tự luyện.', to: '/play/computer' },
   { icon: Camera, title: 'Nhận diện bàn cờ từ ảnh', text: 'Chụp hoặc dán ảnh bàn cờ, AI đọc ra thế cờ (FEN) để bạn phân tích hoặc chơi tiếp từ vị trí đó.', to: '/recognition' },
-  { icon: BarChart3, title: 'Phân tích ván cờ', text: 'Đánh giá từng nước theo kiểu chess.com: nước hay, sai lầm, sai lầm nghiêm trọng, độ chính xác và biểu đồ lợi thế.', to: '/dashboard' },
+  { icon: BarChart3, title: 'Phân tích ván cờ', text: 'Đánh giá từng nước: nước hay, sai lầm, sai lầm nghiêm trọng, độ chính xác và biểu đồ lợi thế.', to: '/dashboard' },
 ];
 
 const FAQ = [
@@ -38,11 +38,11 @@ export default function Landing() {
   };
 
   return (
-    <div className="min-h-screen bg-[#181818] text-white">
-      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#181818]/95 backdrop-blur-xl">
+    <div className="min-h-screen bg-bg-dark text-white">
+      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-bg-dark/95 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
           <Link to="/" className="flex items-center gap-2.5" aria-label="ChessVision — trang chủ">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#7FA650] text-lg font-black text-[#151515]">C</span>
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-primary text-lg font-black text-[#151515]">C</span>
             <span className="text-base font-bold tracking-tight text-white">ChessVision</span>
           </Link>
           <nav className="ml-6 hidden items-center gap-5 text-sm text-[#aaa] md:flex" aria-label="Điều hướng chính">
@@ -55,7 +55,7 @@ export default function Landing() {
           <div className="ml-auto flex items-center gap-2">
             <button type="button" onClick={toggleTheme} className="nav-icon-button" aria-label="Đổi giao diện sáng/tối">{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
             {signedIn ? (
-              <Link to="/dashboard" className="rounded-xl bg-[#7FA650] px-4 py-2 text-sm font-bold text-[#151515] hover:brightness-110">Vào ứng dụng</Link>
+              <Link to="/dashboard" className="rounded-xl bg-brand-primary px-4 py-2 text-sm font-bold text-[#151515] hover:brightness-110">Vào ứng dụng</Link>
             ) : (
               <Link to="/login" className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 px-3 py-2 text-sm font-semibold text-white hover:bg-white/[0.06]"><LogIn size={16} />Đăng nhập</Link>
             )}
@@ -75,7 +75,7 @@ export default function Landing() {
               đấu với Stockfish và phân tích mọi ván cờ — ngay trên trình duyệt, không cần cài đặt.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
-              <button type="button" onClick={() => playNow('/online')} className="rounded-xl bg-[#7FA650] px-6 py-3 text-base font-extrabold text-[#151515] shadow-lg transition hover:-translate-y-0.5 hover:brightness-110">Chơi ngay</button>
+              <button type="button" onClick={() => playNow('/online')} className="rounded-xl bg-brand-primary px-6 py-3 text-base font-extrabold text-[#151515] shadow-lg transition hover:-translate-y-0.5 hover:brightness-110">Chơi ngay</button>
               <button type="button" onClick={() => playNow('/play/computer')} className="rounded-xl border border-white/15 bg-white/[0.04] px-6 py-3 text-base font-bold text-white transition hover:bg-white/[0.08]">Đấu với máy</button>
             </div>
             {!signedIn && <p className="mt-3 text-xs text-[#777]">Không cần đăng ký — chơi ngay với tư cách khách. <Link to="/register" className="font-semibold text-[#a8ca82] hover:underline">Tạo tài khoản</Link> để lưu lịch sử.</p>}
@@ -89,8 +89,8 @@ export default function Landing() {
           <h2 id="features-title" className="text-2xl font-bold text-white">Mọi thứ bạn cần để chơi và tiến bộ</h2>
           <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map(({ icon: Icon, title, text, to }) => (
-              <a key={title} href={to} onClick={(e) => { e.preventDefault(); playNow(to); }} className="group rounded-2xl border border-white/[0.08] bg-[#232323] p-5 transition hover:-translate-y-0.5 hover:border-[#7FA650]/50">
-                <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#7FA650]/15 text-[#a8ca82]"><Icon size={20} /></span>
+              <a key={title} href={to} onClick={(e) => { e.preventDefault(); playNow(to); }} className="group rounded-2xl border border-white/[0.08] bg-bg-panel p-5 transition hover:-translate-y-0.5 hover:border-brand-primary/50">
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-primary/15 text-[#a8ca82]"><Icon size={20} /></span>
                 <h3 className="mt-3 text-base font-bold text-white">{title}</h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-[#999]">{text}</p>
               </a>
@@ -106,7 +106,7 @@ export default function Landing() {
               ['Chọn cách chơi', 'Ghép trận nhanh, ghép ngẫu nhiên, mời bạn bằng link hoặc vào một giải đấu.'],
               ['Phân tích & tiến bộ', 'Sau ván, xem đánh giá từng nước để biết mình sai ở đâu.'],
             ].map(([title, text], i) => (
-              <li key={title} className="rounded-2xl border border-white/[0.08] bg-[#232323] p-5">
+              <li key={title} className="rounded-2xl border border-white/[0.08] bg-bg-panel p-5">
                 <span className="text-sm font-extrabold text-[#a8ca82]">Bước {i + 1}</span>
                 <h3 className="mt-1 font-bold text-white">{title}</h3>
                 <p className="mt-1 text-sm text-[#999]">{text}</p>
@@ -119,7 +119,7 @@ export default function Landing() {
           <h2 id="faq-title" className="text-2xl font-bold text-white">Câu hỏi thường gặp</h2>
           <div className="mt-6 space-y-3">
             {FAQ.map(({ q, a }) => (
-              <details key={q} className="group rounded-2xl border border-white/[0.08] bg-[#232323] p-5 open:border-[#7FA650]/40">
+              <details key={q} className="group rounded-2xl border border-white/[0.08] bg-bg-panel p-5 open:border-brand-primary/40">
                 <summary className="cursor-pointer list-none font-bold text-white">{q}</summary>
                 <p className="mt-2 text-sm leading-relaxed text-[#aaa]">{a}</p>
               </details>
@@ -127,10 +127,10 @@ export default function Landing() {
           </div>
         </section>
 
-        <section className="my-10 rounded-2xl border border-[#7FA650]/35 bg-gradient-to-r from-[#7FA650]/15 to-transparent p-6 text-center sm:p-10">
+        <section className="my-10 rounded-2xl border border-brand-primary/35 bg-gradient-to-r from-brand-primary/15 to-transparent p-6 text-center sm:p-10">
           <h2 className="text-2xl font-bold text-white">Sẵn sàng cho ván cờ tiếp theo?</h2>
           <p className="mt-2 text-sm text-[#aaa]">Có người đang chờ ghép trận ngay lúc này.</p>
-          <button type="button" onClick={() => playNow('/online')} className="mt-5 rounded-xl bg-[#7FA650] px-7 py-3 font-extrabold text-[#151515] hover:brightness-110">Chơi ngay miễn phí</button>
+          <button type="button" onClick={() => playNow('/online')} className="mt-5 rounded-xl bg-brand-primary px-7 py-3 font-extrabold text-[#151515] hover:brightness-110">Chơi ngay miễn phí</button>
         </section>
         <Footer />
       </main>

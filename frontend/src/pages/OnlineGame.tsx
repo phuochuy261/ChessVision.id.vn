@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Chess, type Square } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
-import { BarChart3, Flag, Handshake, Loader2, RefreshCw, RotateCcw, Trophy, X } from 'lucide-react';
+import { BarChart3, Flag, Handshake, Loader2, Maximize2, Minimize2, PauseCircle, RefreshCw, RotateCcw, Trophy, X } from 'lucide-react';
+import { FullscreenButton, useFullscreen } from '../components/layout/Fullscreen';
 import ResizableBoard from '../components/chess/ResizableBoard';
 import PromotionPicker from '../components/chess/PromotionPicker';
 import { Button } from '../components/ui/Button';
 import { api, getErrorMessage } from '../lib/api';
 import { requiresPromotion, type PendingPromotion, type PromotionPiece } from '../lib/promotion';
-import { canClickWith, canDragWith, useBoardPrefs } from '../lib/boardPrefs';
+import { canClickWith, canDragWith, premoveLimit, useBoardPrefs } from '../lib/boardPrefs';
 import { addMoveHints, PREMOVE_STYLE, SELECTED_STYLE } from '../lib/moveHints';
-import { applyPremoves, boardFromFen, MAX_PREMOVES, premoveDestinations, resolvePremove, toPositionObject, type Premove } from '../lib/premove';
+import { addPremove, applyPremoves, boardFromFen, MAX_PREMOVES, premoveDestinations, resolvePremove, toPositionObject, touchesPremove, type Premove } from '../lib/premove';
 import { endedByMate, playMoveSound, playSound } from '../lib/sound';
 import { useKingWarning } from '../lib/kingWarning';
 import { Chess960Game } from '../lib/chess960';
@@ -36,6 +37,7 @@ export default function OnlineGame() {
   const [now, setNow] = useState(Date.now());
   const [resultDismissed, setResultDismissed] = useState(false);
   const movesBoxRef = useRef<HTMLDivElement>(null);
+  const fullscreen = useFullscreen();
 
   const applyState = useCallback((next: OnlineState) => {
     setState(next);
@@ -59,6 +61,10 @@ export default function OnlineGame() {
     return () => { cancelled = true; };
   }, [connected, gameId, applyState]);
 
+  // Leaving this page (another page of the site) counts as leaving the game:
+  // the server pauses it and the player has 30 seconds to come back.
+  useEffect(() => () => { socket.emit('game:leave', { gameId }); }, [socket, gameId]);
+
   useEffect(() => {
     const onState = (next: OnlineState) => { if (next.id === gameId) applyState(next); };
     const onStart = ({ gameId: next }: { gameId: string }) => { if (next !== gameId) navigate(`/online/game/${next}`); };
@@ -68,6 +74,14 @@ export default function OnlineGame() {
   }, [socket, gameId, applyState, navigate]);
 
   const running = state?.status === 'playing';
+  // Closing or reloading the tab mid-game: ask first.
+  const playingAsPlayer = running && Boolean(myColor);
+  useEffect(() => {
+    if (!playingAsPlayer) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [playingAsPlayer]);
   useEffect(() => {
     if (!running) return;
     const timer = setInterval(() => setNow(Date.now()), 100);
@@ -85,7 +99,8 @@ export default function OnlineGame() {
   const makeBoard = useCallback((position: string) => (is960 ? new Chess960Game(position, rights ?? []) : new Chess(position)), [is960, rights]);
   const chess = useMemo(() => makeBoard(fen), [fen, makeBoard]);
   const orientation: 'white' | 'black' = ((myColor ?? 'w') === 'w') !== flipped ? 'white' : 'black';
-  const myTurn = Boolean(state && myColor && state.status === 'playing' && state.turn === myColor && !optimisticFen);
+  const paused = Boolean(state?.pause && state.status === 'playing');
+  const myTurn = Boolean(state && myColor && state.status === 'playing' && !paused && state.turn === myColor && !optimisticFen);
 
   // Tab title shows whose turn it is (handy when the game is in a background tab).
   useEffect(() => {
@@ -103,7 +118,7 @@ export default function OnlineGame() {
 
   const prefs = useBoardPrefs();
   const [premoves, setPremoves] = useState<Premove[]>([]);
-  const canPlay = Boolean(state && myColor && state.status === 'playing');
+  const canPlay = Boolean(state && myColor && state.status === 'playing' && !paused);
   const premoveMode = canPlay && !myTurn && prefs.premove;
   const ownSoundAt = useRef<number | null>(null);
   const kingWarning = useKingWarning();
@@ -142,7 +157,7 @@ export default function OnlineGame() {
       if (!piece || piece.color !== myColor) return 'none';
       const legal = chess.moves({ square: from as Square, verbose: true }).some((move) => move.to === to);
       if (!legal) {
-        // Moved another piece while in check (or a pinned one): flash the king like Chess.com.
+        // Moved another piece while in check (or a pinned one): flash the king as usual.
         if (kingWarning.check(fen, from, to)) setSelected(null);
         return 'none';
       }
@@ -153,9 +168,10 @@ export default function OnlineGame() {
       void sendMove(from, to);
       return 'played';
     }
-    if (premoveMode && virtualBoard[from]?.color === myColor && premoveDestinations(virtualBoard, from).includes(to)) {
-      if (premoves.length >= MAX_PREMOVES) return 'none';
-      setPremoves((queue) => [...queue, { from, to }]);
+    if (premoveMode && myColor) {
+      const queue = addPremove(premoves, boardFromFen(fen), from, to, myColor, premoveLimit(prefs, MAX_PREMOVES));
+      if (!queue) return 'none';
+      setPremoves(queue);
       setSelected(null);
       playSound('premove');
       return 'premove';
@@ -164,7 +180,7 @@ export default function OnlineGame() {
   };
 
   // When it is our turn, play the first queued premove if it is legal in the
-  // real position; otherwise cancel the whole queue (like Chess.com).
+  // real position; otherwise cancel the whole queue .
   useEffect(() => {
     if (!premoves.length || !state) return;
     if (state.status !== 'playing') return setPremoves([]);
@@ -207,6 +223,8 @@ export default function OnlineGame() {
   const onSquareClick = ({ square }: { square: string }) => {
     if (!canPlay || pendingPromotion || !canClickWith(prefs.moveMode)) return;
     const piece = myTurn ? chess.get(square as Square) : virtualBoard[square];
+    // Phones: tap an empty square or a premoved piece to cancel the premoves.
+    if (!myTurn && premoves.length && !selected && (!piece || piece.color !== myColor || touchesPremove(premoves, square))) return cancelPremoves();
     if (selected && selected !== square) {
       if (tryMove(selected, square) !== 'none') return;
       if (piece?.color === myColor) return setSelected(square);
@@ -284,7 +302,7 @@ export default function OnlineGame() {
 
   if (error && !state) {
     return (
-      <div className="mx-auto max-w-lg rounded-2xl border border-white/[0.08] bg-[#232323] p-8 text-center">
+      <div className="mx-auto max-w-lg rounded-2xl border border-white/[0.08] bg-bg-panel p-8 text-center">
         <div className="text-white">{error}</div>
         <Link to="/online" className="mt-4 inline-block text-sm font-semibold text-[#a8ca82] hover:underline">Về sảnh chơi online</Link>
       </div>
@@ -303,6 +321,10 @@ export default function OnlineGame() {
   const resultTitle = state.result === '*' ? 'Ván bị hủy' : state.result === '1/2-1/2' ? 'Hòa' : !myColor ? (state.result === '1-0' ? 'Trắng thắng' : 'Đen thắng') : iWon ? 'Bạn thắng!' : 'Bạn thua';
   const opponentOffersDraw = state.drawOffer && myColor && state.drawOffer !== myColor;
   const iOfferedDraw = state.drawOffer && state.drawOffer === myColor;
+  const awaySeconds = (ms: number) => Math.max(0, Math.ceil((ms - (now - receivedAt)) / 1000));
+  const opponentColor: Color | null = myColor ? (myColor === 'w' ? 'b' : 'w') : null;
+  const opponentAwayMs = opponentColor && !ended ? seat(opponentColor).awayMs : null;
+  const opponentAway = opponentAwayMs != null ? { seconds: awaySeconds(opponentAwayMs), paused: state.pause?.color === opponentColor } : null;
   const movePairs: Array<[number, string, string | undefined]> = [];
   for (let i = 0; i < state.moves.length; i += 2) movePairs.push([i / 2 + 1, state.moves[i], state.moves[i + 1]]);
 
@@ -314,7 +336,13 @@ export default function OnlineGame() {
           <ResizableBoard
             storageId="online"
             reserveBelow={56}
-            overlay={pendingPromotion ? (
+            overlay={paused && !pendingPromotion ? (
+              <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-black/35 backdrop-blur-[1px]">
+                <div className="flex items-center gap-2 rounded-xl bg-black/70 px-4 py-2.5 text-sm font-semibold text-white shadow-xl">
+                  <PauseCircle size={18} className="text-amber-300" />Tạm dừng · {awaySeconds(state.pause!.remainingMs)}s
+                </div>
+              </div>
+            ) : pendingPromotion ? (
               <PromotionPicker
                 color={pendingPromotion.color}
                 square={pendingPromotion.to}
@@ -345,32 +373,54 @@ export default function OnlineGame() {
             }} />
           </ResizableBoard>
           <PlayerBar seat={seat(bottomColor)} color={bottomColor} ms={clockMs(bottomColor)} active={state.clock.running === bottomColor} isMe={myColor === bottomColor} />
+          {/* Phones: the game actions right under the board, no scrolling. */}
+          <div className="grid grid-cols-4 gap-1.5 lg:hidden">
+            {myColor && !ended ? (
+              confirmResign ? (
+                <>
+                  <button type="button" onClick={() => void resign()} className="col-span-2 rounded-xl bg-[#D9534F] py-2.5 text-xs font-bold text-white">{plies < 2 && canAbort ? 'Hủy ván?' : 'Chắc chắn xin thua?'}</button>
+                  <button type="button" onClick={() => setConfirmResign(false)} className="col-span-2 rounded-xl border border-white/10 bg-bg-panel py-2.5 text-xs font-semibold text-[#ccc]">Không</button>
+                </>
+              ) : (
+                <>
+                  <MobileAction icon={<Handshake size={18} />} label={iOfferedDraw ? 'Đã xin' : 'Xin hòa'} disabled={Boolean(iOfferedDraw) || plies < 2} onClick={() => drawAction('offer')} />
+                  <MobileAction icon={plies < 2 && canAbort ? <X size={18} /> : <Flag size={18} />} label={plies < 2 && canAbort ? 'Hủy ván' : 'Xin thua'} danger onClick={() => setConfirmResign(true)} />
+                  <MobileAction icon={<RefreshCw size={18} />} label="Xoay" onClick={() => setFlipped((v) => !v)} />
+                  {fullscreen.supported
+                    ? <MobileAction icon={fullscreen.active ? <Minimize2 size={18} /> : <Maximize2 size={18} />} label={fullscreen.active ? 'Thu nhỏ' : 'Toàn màn'} onClick={fullscreen.toggle} />
+                    : <MobileAction icon={<BarChart3 size={18} />} label="Nước đi" onClick={() => movesBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })} />}
+                </>
+              )
+            ) : null}
+          </div>
         </div>
 
         <aside className="flex w-full min-w-[280px] max-w-[400px] flex-1 flex-col gap-3 self-stretch">
-          <div className="rounded-xl border border-white/[0.08] bg-[#232323] p-4">
+          <div className="rounded-xl border border-white/[0.08] bg-bg-panel p-4">
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-lg font-bold text-white">{formatTimeControl(state.timeControl)} <span className="text-sm font-medium text-[#999]">· {speedOf(state.timeControl)}</span>{state.variant !== 'standard' && <span className="ml-2 rounded-md bg-[#7FA650]/15 px-1.5 py-0.5 align-middle text-[11px] font-bold text-[#a8ca82]">{state.variant === 'chess960' ? 'Chess960' : 'Thế cờ tùy chỉnh'}</span>}</div>
+                <div className="text-lg font-bold text-white">{formatTimeControl(state.timeControl)} <span className="text-sm font-medium text-[#999]">· {speedOf(state.timeControl)}</span>{state.variant !== 'standard' && <span className="ml-2 rounded-md bg-brand-primary/15 px-1.5 py-0.5 align-middle text-[11px] font-bold text-[#a8ca82]">{state.variant === 'chess960' ? 'Chess960' : 'Thế cờ tùy chỉnh'}</span>}</div>
                 <div className="text-xs text-[#888]">{myColor ? `Bạn cầm quân ${myColor === 'w' ? 'Trắng' : 'Đen'}` : 'Đang xem ván đấu'}</div>
                 {tournament && <Link to={`/tournaments/${tournament.id}`} className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-xs font-semibold text-amber-200 hover:underline"><Trophy size={12} className="shrink-0" />{tournament.name}{tournament.round ? ` · Vòng ${tournament.round}` : ''}</Link>}
               </div>
               <button type="button" onClick={() => setFlipped((v) => !v)} title="Xoay bàn cờ" aria-label="Xoay bàn cờ" className="rounded-lg p-2 text-[#999] transition hover:bg-white/[0.06] hover:text-white"><RefreshCw size={17} /></button>
             </div>
-            {!connected && <div className="mt-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">Mất kết nối, đang kết nối lại… Đồng hồ vẫn chạy.</div>}
+            <div className="mt-3 hidden lg:block"><FullscreenButton className="w-full justify-center" /></div>
+            {!connected && <div className="mt-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">Mất kết nối, đang kết nối lại… Hãy quay lại trong 30 giây để không bị xử thua.</div>}
+            {opponentAway && <OpponentAway seconds={opponentAway.seconds} paused={opponentAway.paused} />}
             {state.status === 'playing' && state.clock.firstMoveDeadlineMs != null && (
               <div className="mt-3 rounded-lg border border-sky-400/30 bg-sky-400/10 px-3 py-2 text-xs text-sky-200">
                 {state.turn === myColor ? 'Bạn' : 'Đối thủ'} cần đi nước đầu trong {Math.max(0, Math.ceil((state.clock.firstMoveDeadlineMs - (now - receivedAt)) / 1000))} giây, nếu không {tournament ? 'sẽ bị xử thua' : 'ván sẽ bị hủy'}.
               </div>
             )}
             {state.status === 'playing' && myColor && (
-              <div className={`mt-3 rounded-lg px-3 py-2 text-center text-sm font-semibold ${myTurn ? 'bg-[#7FA650]/15 text-[#b7d798]' : 'bg-white/[0.04] text-[#999]'}`}>
-                {myTurn ? 'Đến lượt bạn' : premoves.length ? `${premoves.length} premove: ${premoves.map((p) => `${p.from}→${p.to}`).join(', ')} · chuột phải để hủy`  : 'Đang chờ đối thủ đi…'}
+              <div className={`mt-3 rounded-lg px-3 py-2 text-center text-sm font-semibold ${myTurn ? 'bg-brand-primary/15 text-[#b7d798]' : 'bg-white/[0.04] text-[#999]'}`}>
+                {myTurn ? 'Đến lượt bạn' : premoves.length ? `${premoves.length} premove: ${premoves.map((p) => `${p.from}→${p.to}`).join(', ')} · chuột phải hoặc chạm ô trống để hủy`  : 'Đang chờ đối thủ đi…'}
               </div>
             )}
           </div>
 
-          <div className="flex min-h-40 flex-1 flex-col rounded-xl border border-white/[0.08] bg-[#232323]">
+          <div className="flex min-h-40 flex-1 flex-col rounded-xl border border-white/[0.08] bg-bg-panel">
             <div className="border-b border-white/[0.06] px-4 py-2.5 text-xs font-semibold uppercase tracking-[.12em] text-[#777]">Nước đi</div>
             <div ref={movesBoxRef} className="max-h-72 flex-1 overflow-y-auto overscroll-contain px-2 py-2 font-mono text-sm">
               {movePairs.length === 0 && <div className="px-2 py-4 text-center font-sans text-xs text-[#777]">Chưa có nước đi nào</div>}
@@ -395,7 +445,7 @@ export default function OnlineGame() {
           )}
 
           {myColor && !ended && (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="hidden grid-cols-2 gap-2 lg:grid">
               <Button variant="secondary" icon={<Handshake size={16} />} disabled={Boolean(iOfferedDraw) || plies < 2} onClick={() => drawAction('offer')} title={plies < 2 ? 'Cần đi ít nhất một nước mỗi bên' : undefined}>
                 {iOfferedDraw ? 'Đã xin hòa' : 'Xin hòa'}
               </Button>
@@ -424,7 +474,7 @@ export default function OnlineGame() {
 
       {ended && !resultDismissed && (
         <div className="fixed inset-0 z-[60] grid place-items-center bg-black/50 p-4 backdrop-blur-[2px]" onClick={() => setResultDismissed(true)}>
-          <div role="dialog" aria-modal="true" aria-labelledby="result-title" className="ui-surface-enter w-full max-w-sm rounded-2xl border border-white/10 bg-[#232323] p-6 text-center shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-labelledby="result-title" className="ui-surface-enter w-full max-w-sm rounded-2xl border border-white/10 bg-bg-panel p-6 text-center shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div id="result-title" className={`text-2xl font-extrabold ${iWon ? 'text-[#a8ca82]' : 'text-white'}`}>{resultTitle}</div>
             <div className="mt-1 text-sm text-[#999]">{state.termination}</div>
             {state.result !== '*' && <div className="mt-3 font-mono text-lg text-white">{state.result}</div>}
@@ -449,7 +499,7 @@ function PlayerBar({ seat, color, ms, active, isMe }: { seat: OnlineSeat; color:
         <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg text-lg ${color === 'w' ? 'bg-white text-black' : 'bg-[#111] text-white ring-1 ring-white/15'}`} aria-hidden>{color === 'w' ? '♔' : '♚'}</span>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 truncate text-sm font-semibold text-white">
-            <span className={`h-2 w-2 shrink-0 rounded-full ${seat.connected ? 'bg-[#7FA650]' : 'bg-[#666]'}`} title={seat.connected ? 'Đang online' : 'Mất kết nối'} />
+            <span className={`h-2 w-2 shrink-0 rounded-full ${seat.connected ? 'bg-brand-primary' : 'bg-[#666]'}`} title={seat.connected ? 'Đang online' : 'Mất kết nối'} />
             <span className="truncate">{seat.name}</span>
             {isMe && <span className="text-xs font-normal text-[#888]">(bạn)</span>}
           </div>
@@ -465,11 +515,32 @@ function PlayerBar({ seat, color, ms, active, isMe }: { seat: OnlineSeat; color:
         </div>
       </div>
       <div
-        className={`min-w-[6.5rem] rounded-lg px-3 py-1.5 text-right font-mono text-2xl font-bold tabular-nums transition ${active ? (low ? 'bg-[#D9534F] text-white' : 'bg-white text-[#151515]') : 'bg-[#2c2c2c] text-[#aaa]'}`}
+        className={`min-w-[6.5rem] rounded-lg px-3 py-1.5 text-right font-mono text-2xl font-bold tabular-nums transition ${active ? (low ? 'bg-[#D9534F] text-white' : 'bg-white text-[#151515]') : 'bg-bg-panel-light text-[#aaa]'}`}
         aria-label={`Đồng hồ ${color === 'w' ? 'Trắng' : 'Đen'}`}
       >
         {formatClock(ms)}
       </div>
     </div>
+  );
+}
+
+/** The opponent left: how long they have, and whether the clocks are stopped. */
+function OpponentAway({ seconds, paused }: { seconds: number; paused: boolean }) {
+  return (
+    <div role="status" className="mt-3 flex items-center gap-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2.5">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border-2 border-amber-300/60 font-mono text-sm font-bold tabular-nums text-amber-200">{seconds}</span>
+      <span className="text-xs leading-5 text-amber-100">
+        <b>Đối thủ đã rời trận.</b> {paused ? 'Trận tạm dừng, đồng hồ đứng yên.' : 'Đối thủ đã hết lượt tạm dừng nên đồng hồ vẫn chạy.'} Nếu không quay lại trong {seconds} giây, đối thủ sẽ bị xử thua.
+      </span>
+    </div>
+  );
+}
+
+function MobileAction({ icon, label, onClick, disabled, danger }: { icon: ReactNode; label: string; onClick: () => void; disabled?: boolean; danger?: boolean }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled}
+      className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[11px] font-semibold transition active:scale-95 disabled:opacity-40 ${danger ? 'border-[#D9534F]/30 bg-[#D9534F]/10 text-[#ef8d89]' : 'border-white/[0.08] bg-bg-panel text-[#ccc]'}`}>
+      {icon}{label}
+    </button>
   );
 }

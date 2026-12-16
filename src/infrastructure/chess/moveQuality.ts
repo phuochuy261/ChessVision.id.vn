@@ -51,7 +51,7 @@ export function centipawnLoss(whiteCpBefore: number, whiteCpAfter: number, color
 /**
  * White's expected score in % (0..100) for a white-centric evaluation.
  * Logistic curve fitted on real games (the public Lichess model, also how
- * Chess.com's "Expected Points" behave): +1 pawn ≈ 59%, +3 ≈ 75%, +5 ≈ 86%.
+ * the usual "Expected Points" behave): +1 pawn ≈ 59%, +3 ≈ 75%, +5 ≈ 86%.
  * Evaluations are capped at ±10 pawns, so a forced mate counts as ≈ 97.5%.
  */
 export function whiteWinPercent(whiteCp: number): number {
@@ -66,7 +66,7 @@ export function playerWinPercent(whiteCp: number, color: "w" | "b"): number {
 }
 
 /**
- * Chess.com "Classification V2" thresholds on expected points lost
+ * other sites "Classification V2" thresholds on expected points lost
  * (here in %: 0.02 expected points = 2%):
  *   Best = engine's top move, Excellent ≤ 2, Good ≤ 5, Inaccuracy ≤ 10,
  *   Mistake ≤ 20, Blunder > 20.
@@ -98,7 +98,7 @@ export function classifyMoveQuality(options: {
 
 /**
  * Accuracy of one move from the mover's win% before and after it
- * (public Lichess formula; Chess.com's CAPS2 is not published but follows the
+ * (public Lichess formula; the usual CAPS2 is not published but follows the
  * same idea). Includes Lichess' +1 "uncertainty bonus" for imperfect analysis.
  */
 export function accuracyFromWinPercents(before: number, after: number): number {
@@ -120,7 +120,7 @@ function standardDeviation(values: number[]): number {
  * Game accuracy per side (Lichess algorithm): the average of a volatility-
  * weighted mean and a harmonic mean of the move accuracies. Calm positions
  * count less, and a single blunder pulls the score down much more than a
- * plain average would — close to how Chess.com's numbers feel.
+ * plain average would — close to how the usual numbers feel.
  *
  * @param whiteWinPercents White's win% for the start position and after every ply.
  */

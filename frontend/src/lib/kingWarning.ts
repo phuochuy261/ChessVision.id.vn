@@ -3,7 +3,7 @@ import { Chess, type Square } from 'chess.js';
 import { playSound } from './sound';
 
 /**
- * "You left your king in check" (like Chess.com): a move the piece could make by
+ * "You left your king in check" : a move the piece could make by
  * its own rules, but which is illegal because the king would be (or stay) attacked.
  * Returns the king's square to flash, or null for a legal move / a move the piece
  * cannot make at all (a random click should not set off the alarm).

@@ -7,7 +7,7 @@ export const PREMOVE_STYLE: CSSProperties = { backgroundColor: 'rgba(214, 72, 64
 const dot: CSSProperties = { backgroundImage: 'radial-gradient(circle, rgba(0,0,0,.24) 22%, transparent 24%)' };
 const ring: CSSProperties = { backgroundImage: 'radial-gradient(circle, transparent 58%, rgba(0,0,0,.28) 60%)' };
 
-/** Chess.com-style hints for the selected piece: dots on empty squares, rings on captures. */
+/** Classic hints for the selected piece: dots on empty squares, rings on captures. */
 /** Anything that lists legal moves like chess.js (chess.js itself, or the Chess960 layer). */
 export interface MoveSource { moves(options: { square: Square; verbose: true }): Array<{ to: string; captured?: string }> }
 
