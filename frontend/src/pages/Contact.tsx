@@ -1,13 +1,7 @@
 import { Copy, Mail } from 'lucide-react';
 import { usePageMeta } from '../lib/seo';
 import { useState } from 'react';
-
-export const AUTHOR = {
-  name: 'Nguyễn Bá Phước Huy',
-  email: 'nguyenbaphuochuy@gmail.com',
-  facebook: 'https://www.facebook.com/huy2601/',
-  facebookHandle: 'huy2601',
-};
+import { AUTHOR } from '../lib/author';
 
 export function FacebookIcon({ size = 18 }: { size?: number }) {
   return (

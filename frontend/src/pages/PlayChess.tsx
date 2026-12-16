@@ -14,7 +14,7 @@ import { addMoveHints, PREMOVE_STYLE, SELECTED_STYLE } from '../lib/moveHints';
 import { addPremove, applyPremoves, boardFromFen, MAX_PREMOVES, premoveDestinations, resolvePremove, toPositionObject, touchesPremove, type Premove } from '../lib/premove';
 import { endedByMate, playMoveSound, playSound, type MoveSide } from '../lib/sound';
 import { useKingWarning } from '../lib/kingWarning';
-import { analyzeInBrowser, preloadBrowserEngine, stopBrowserEngine } from '../lib/browserEngine';
+import { analyzeInBrowser, preloadBrowserEngine, stopBrowserEngine, type EngineScore } from '../lib/browserEngine';
 import { analyzeGame } from '../lib/gameAnalysis';
 
 type Mode = 'computer' | 'practice' | 'two-player';
@@ -23,6 +23,8 @@ interface PositionAnalysis {
   bestMoveUci: string;
   bestMove: string;
   depth: number;
+  /** Score normalized to White's perspective (+ favours White, - favours Black). */
+  score?: EngineScore;
 }
 
 /** A newer position replaced this request: not an error, and no reason to ask the server. */
@@ -31,6 +33,32 @@ const isSuperseded = (error: unknown) => error instanceof Error && error.message
 interface TimelineMove {
   uci: string;
   san: string;
+  /** Engine evaluation (White's perspective) of the position right after this move. */
+  score?: EngineScore;
+}
+
+function toWhiteScore(fen: string, score?: EngineScore | null): EngineScore | undefined {
+  if (!score) return undefined;
+  const isBlack = fen.split(' ')[1] === 'b';
+  return { type: score.type, value: isBlack ? -score.value : score.value };
+}
+
+function formatScoreShort(score?: EngineScore | null): string {
+  if (!score) return '0.0';
+  if (score.type === 'mate') {
+    if (score.value === 0) return '#';
+    return score.value > 0 ? `M${score.value}` : `-M${Math.abs(score.value)}`;
+  }
+  const pawns = score.value / 100;
+  if (Math.abs(pawns) < 0.05) return '0.0';
+  return `${pawns > 0 ? '+' : ''}${pawns.toFixed(1)}`;
+}
+
+function scoreToBarPercent(score?: EngineScore | null): number {
+  if (!score) return 50;
+  if (score.type === 'mate') return score.value > 0 ? 97 : 3;
+  const p = 1 / (1 + Math.exp(-score.value / 280));
+  return Math.max(3, Math.min(97, p * 100));
 }
 
 const BOT_LEVELS = [
@@ -115,7 +143,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
   const kingWarning = useKingWarning();
   const queuePremove = (from: string, to: string) => {
     if (!premoveMode) return false;
-    const queue = addPremove(premoves, boardFromFen(fen), from, to, 'w', premoveLimit(boardPrefs, MAX_PREMOVES));
+    const queue = addPremove(premoves, boardFromFen(fen), from, to, playerColor, premoveLimit(boardPrefs, MAX_PREMOVES));
     if (!queue) return false;
     setPremoves(queue);
     setSelectedSquare(null);
@@ -179,14 +207,30 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
     setHintLoading(true);
     setAnalysis(null);
     // Stockfish on this device first (instant, no network); the server only if it cannot start.
-    const local = () => analyzeInBrowser(fen, { depth: 18, movetime: 1500 }).catch((error) => {
-      if (isSuperseded(error)) throw error;
-      return api.post('/api/games/analyze-position', { fen, depth: 14 }).then(r => r.data.data);
-    });
+    const local = () => analyzeInBrowser(fen, { depth: 18, movetime: 1500 })
+      .then((res) => ({ bestMoveUci: res.bestMoveUci, bestMove: res.bestMove, depth: res.depth, score: toWhiteScore(fen, res.score) }))
+      .catch((error) => {
+        if (isSuperseded(error)) throw error;
+        return api.post('/api/games/analyze-position', { fen, depth: 14 }).then((r) => {
+          const d = r.data.data;
+          return { bestMoveUci: d.bestMoveUci, bestMove: d.bestMove, depth: d.depth, score: toWhiteScore(fen, d.score) };
+        });
+      });
     // Lichess Cloud only knows common positions: fall back to Stockfish when it has nothing.
     const request = engineSource === 'online' ? analyzeOnline(fen).catch(local) : local();
+    const plyForEval = timelineIndexRef.current;
     request
-      .then((data) => { if (id === requestId.current) setAnalysis(data); })
+      .then((data) => {
+        if (id !== requestId.current) return;
+        setAnalysis(data);
+        if (data.score && plyForEval > 0 && timelineRef.current[plyForEval - 1]) {
+          const updated = timelineRef.current.map((item, idx) =>
+            idx === plyForEval - 1 ? { ...item, score: data.score } : item
+          );
+          timelineRef.current = updated;
+          setTimeline(updated);
+        }
+      })
       .catch(() => { if (id === requestId.current) setAnalysis(null); })
       .finally(() => { if (id === requestId.current) setHintLoading(false); });
   }, [fen, mode, stockfishOn, engineSource, pendingPromotion, setupMode, vsComputer]);
@@ -208,6 +252,8 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
       event.preventDefault();
       if (thinking || pendingPromotion) return;
       restoreTimeline(timelineIndexRef.current + (event.key === 'ArrowLeft' ? -1 : 1));
@@ -299,7 +345,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
   /** The side the user may move right now (vs computer: only White). */
   const canMovePieceOn = (square: string) => {
     const chess = chessRef.current;
-    if (premoveMode) return virtualBoard[square]?.color === 'w';
+    if (premoveMode) return virtualBoard[square]?.color === playerColor;
     if (setupMode || chess.isGameOver() || thinking || pendingPromotion) return false;
     const piece = chess.get(square as Square);
     if (!piece || piece.color !== chess.turn()) return false;
@@ -767,12 +813,38 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
   const boardPosition = pendingPromotion
     ? createPendingBoardPosition(fen, pendingPromotion)
     : premoves.length ? toPositionObject(virtualBoard) : fen;
-  const visibleMoves = timeline.slice(0, timelineIndex);
-  const notationRows = Array.from({ length: Math.ceil(visibleMoves.length / 2) }, (_, index) => ({
-    number: index + 1,
-    white: visibleMoves[index * 2]?.san,
-    black: visibleMoves[index * 2 + 1]?.san,
-  }));
+  const startParts = initialFenRef.current.split(' ');
+  const startsWithBlack = startParts[1] === 'b';
+  const firstMoveNumber = Math.max(1, Number(startParts[5]) || 1);
+  const notationRows: { number: number; white?: { move: TimelineMove; ply: number }; black?: { move: TimelineMove; ply: number } }[] = [];
+  timeline.forEach((move, idx) => {
+    const ply = idx + 1;
+    const isBlack = startsWithBlack ? idx % 2 === 0 : idx % 2 === 1;
+    const offset = startsWithBlack ? Math.floor((idx + 1) / 2) : Math.floor(idx / 2);
+    const number = firstMoveNumber + offset;
+    let row = notationRows[notationRows.length - 1];
+    if (!row || row.number !== number) {
+      row = { number };
+      notationRows.push(row);
+    }
+    if (isBlack) row.black = { move, ply };
+    else row.white = { move, ply };
+  });
+
+  const showEvalBar = mode === 'practice' && !vsComputer && stockfishOn;
+  const activeScore: EngineScore | undefined = (() => {
+    if (chessRef.current.isCheckmate()) {
+      return { type: 'mate', value: chessRef.current.turn() === 'w' ? -1 : 1 };
+    }
+    return analysis?.score ?? (timelineIndex > 0 ? timeline[timelineIndex - 1]?.score : undefined);
+  })();
+  const evalText = chessRef.current.isCheckmate()
+    ? (chessRef.current.turn() === 'w' ? '0-1' : '1-0')
+    : formatScoreShort(activeScore);
+  const evalBarPercent = chessRef.current.isCheckmate()
+    ? (chessRef.current.turn() === 'w' ? 0 : 100)
+    : scoreToBarPercent(activeScore);
+  const evalWhiteFavoured = !activeScore || activeScore.value >= 0;
 
   if (setupMode) return (
     <div className="ui-fade-in">
@@ -905,40 +977,57 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
 
       <main className="mx-auto flex max-w-[1400px] flex-wrap items-start justify-center gap-4">
         <div className="flex min-w-0 flex-col">
-          <ResizableBoard
-            storageId="play"
-            reserveBelow={56}
-            overlay={pendingPromotion ? (
-              <PromotionPicker
-                color={pendingPromotion.color}
-                square={pendingPromotion.to}
-                orientation={boardOrientation}
-                onSelect={completePromotion}
-              />
-            ) : null}
-          >
-            <Chessboard options={{
-              id: 'play-board',
-              position: setupMode ? setupFen : boardPosition,
-              boardOrientation: boardOrientation,
-              animationDurationInMs: 180,
-              showAnimations: true,
-              dragActivationDistance: 2,
-              draggingPieceStyle: { filter: 'drop-shadow(0 10px 12px rgba(0,0,0,.38))', transform: 'scale(1.07)' },
-              draggingPieceGhostStyle: { opacity: 0.22 },
-              dropSquareStyle: { boxShadow: 'inset 0 0 0 4px rgba(127,166,80,.72)' },
-              allowDragging: !pendingPromotion && (!thinking || premoveMode) && (setupMode || canDragWith(boardPrefs.moveMode)),
-              canDragPiece: setupMode ? undefined : ({ square }: { square: string | null }) => Boolean(square && canMovePieceOn(square)),
-              onPieceDrag: setupMode ? undefined : ({ square }: { square: string | null }) => setSelectedSquare(square && canMovePieceOn(square) ? square : null),
-              onPieceDrop: setupMode ? onSetupDrop : (args: { sourceSquare: string; targetSquare: string | null }) => { setSelectedSquare(null); return dropRef.current(args); },
-              onSquareClick: setupMode ? ({ square }: { square: string }) => placeSetupPiece(square) : onPlaySquareClick,
-              onSquareRightClick: setupMode ? undefined : cancelPremoves,
-              squareStyles: setupMode ? undefined : playSquareStyles,
-              arrows: setupMode || pendingPromotion ? [] : arrows,
-              boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1', gap: 0 },
-              ...BOARD_SQUARE_STYLES,
-            }} />
-          </ResizableBoard>
+          <div className="flex items-stretch gap-2">
+            {showEvalBar && (
+              <div
+                className="relative w-6 shrink-0 overflow-hidden rounded-[3px] bg-[#403d39]"
+                title={`Đánh giá: ${evalText} (góc nhìn Trắng)`}
+                style={{ transform: boardOrientation === 'white' ? undefined : 'rotate(180deg)' }}
+              >
+                <div className="absolute inset-x-0 bottom-0 bg-[#f0f0f0] transition-[height] duration-300 ease-out" style={{ height: `${evalBarPercent}%` }} />
+                <div
+                  className={`absolute inset-x-0 text-center text-[9px] font-bold ${evalBarPercent >= 50 ? 'bottom-1 text-[#333]' : 'top-1 text-[#eee]'}`}
+                  style={{ transform: boardOrientation === 'white' ? undefined : 'rotate(180deg)' }}
+                >
+                  {evalText}
+                </div>
+              </div>
+            )}
+            <ResizableBoard
+              storageId="play"
+              reserveBelow={56}
+              overlay={pendingPromotion ? (
+                <PromotionPicker
+                  color={pendingPromotion.color}
+                  square={pendingPromotion.to}
+                  orientation={boardOrientation}
+                  onSelect={completePromotion}
+                />
+              ) : null}
+            >
+              <Chessboard options={{
+                id: 'play-board',
+                position: setupMode ? setupFen : boardPosition,
+                boardOrientation: boardOrientation,
+                animationDurationInMs: 180,
+                showAnimations: true,
+                dragActivationDistance: 2,
+                draggingPieceStyle: { filter: 'drop-shadow(0 10px 12px rgba(0,0,0,.38))', transform: 'scale(1.07)' },
+                draggingPieceGhostStyle: { opacity: 0.22 },
+                dropSquareStyle: { boxShadow: 'inset 0 0 0 4px rgba(127,166,80,.72)' },
+                allowDragging: !pendingPromotion && (!thinking || premoveMode) && (setupMode || canDragWith(boardPrefs.moveMode)),
+                canDragPiece: setupMode ? undefined : ({ square }: { square: string | null }) => Boolean(square && canMovePieceOn(square)),
+                onPieceDrag: setupMode ? undefined : ({ square }: { square: string | null }) => setSelectedSquare(square && canMovePieceOn(square) ? square : null),
+                onPieceDrop: setupMode ? onSetupDrop : (args: { sourceSquare: string; targetSquare: string | null }) => { setSelectedSquare(null); return dropRef.current(args); },
+                onSquareClick: setupMode ? ({ square }: { square: string }) => placeSetupPiece(square) : onPlaySquareClick,
+                onSquareRightClick: setupMode ? undefined : cancelPremoves,
+                squareStyles: setupMode ? undefined : playSquareStyles,
+                arrows: setupMode || pendingPromotion ? [] : arrows,
+                boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1', gap: 0 },
+                ...BOARD_SQUARE_STYLES,
+              }} />
+            </ResizableBoard>
+          </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <button type="button" title="Hoàn lui" onClick={() => restoreTimeline(timelineIndex - 1)} disabled={timelineIndex === 0 || thinking || Boolean(pendingPromotion)} className="rounded-lg bg-bg-panel-light px-4 py-2 text-lg text-white disabled:opacity-30 cursor-pointer hover:bg-border-dark">←</button>
@@ -1039,18 +1128,56 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
             )}
 
             {mode === 'practice' && !vsComputer && analysis && stockfishOn && (
-              <div className="mt-3 flex items-baseline justify-between rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2">
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2">
                 <span className="text-xs text-blue-300">Nước tốt nhất <b className="ml-1 text-lg text-white">{analysis.bestMove}</b></span>
-                <span className="text-xs text-gray-400">Depth {analysis.depth}</span>
+                <div className="flex items-center gap-2">
+                  {activeScore && (
+                    <span className={`rounded px-1.5 py-0.5 font-mono text-xs font-bold ${evalWhiteFavoured ? 'bg-[#f0f0f0] text-[#222]' : 'bg-[#1c1c1c] text-white ring-1 ring-white/15'}`}>
+                      {evalText}
+                    </span>
+                  )}
+                  <span className="text-xs text-gray-400">Depth {analysis.depth}</span>
+                </div>
               </div>
             )}
 
             <div className="mt-3 rounded-lg border border-border-dark bg-bg-dark/40 p-2.5">
-              <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-gray-500">Biên bản nước đi</div>
-              <div className="max-h-36 overflow-y-auto text-sm">
+              <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-gray-500">
+                <span>Biên bản nước đi</span>
+                {timeline.length > 0 && <span className="font-normal normal-case text-gray-500">{timelineIndex}/{timeline.length}</span>}
+              </div>
+              <div className="max-h-40 overflow-y-auto text-sm">
                 {notationRows.length === 0 ? <span className="text-gray-600">Chưa có nước đi</span> : notationRows.map((row) => (
-                  <div key={row.number} className="grid grid-cols-[2rem_1fr_1fr] gap-2 border-b border-border-dark/50 py-1 text-gray-200">
-                    <span className="text-gray-500">{row.number}.</span><span>{row.white || ''}</span><span>{row.black || ''}</span>
+                  <div key={row.number} className="grid grid-cols-[2rem_1fr_1fr] items-center gap-1 border-b border-border-dark/40 py-0.5 text-gray-200">
+                    <span className="text-xs text-gray-500">{row.number}.</span>
+                    {[row.white, row.black].map((cell, i) => cell ? (
+                      <button
+                        key={cell.ply}
+                        type="button"
+                        onClick={() => restoreTimeline(cell.ply)}
+                        disabled={thinking || Boolean(pendingPromotion)}
+                        className={`flex items-center justify-between gap-1 rounded px-1.5 py-0.5 text-left text-[13px] transition cursor-pointer disabled:cursor-default ${
+                          timelineIndex === cell.ply
+                            ? 'bg-white/[0.15] font-bold text-white'
+                            : cell.ply > timelineIndex
+                              ? 'text-gray-500 hover:bg-white/[0.06] hover:text-gray-300'
+                              : 'hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        <span className="truncate">{cell.move.san}</span>
+                        {cell.move.score && (
+                          <span className={`shrink-0 rounded px-1 py-0.5 font-mono text-[10px] font-bold leading-none ${
+                            cell.move.score.value >= 0
+                              ? 'bg-white/90 text-[#222]'
+                              : 'bg-[#1b1b1b] text-gray-200 ring-1 ring-white/15'
+                          }`}>
+                            {formatScoreShort(cell.move.score)}
+                          </span>
+                        )}
+                      </button>
+                    ) : (
+                      <span key={i} className="px-1.5 text-xs text-gray-600">{i === 0 && row.black ? '…' : ''}</span>
+                    ))}
                   </div>
                 ))}
               </div>
@@ -1187,7 +1314,12 @@ async function analyzeOnline(fen: string): Promise<PositionAnalysis> {
   const data = await response.json(); const pv = data.pvs?.[0]; const uci = String(pv?.moves || '').split(/\s+/)[0];
   if (!uci) throw new Error('Chessify Stockfish Cloud không trả về nước đi');
   const chess = new Chess(fen); const move = chess.move({from:uci.slice(0,2),to:uci.slice(2,4),promotion:uci[4] || 'q'});
-  return { bestMoveUci: uci, bestMove: move?.san || uci, depth: Number(data.depth || pv.depth || 0) };
+  const score: EngineScore | undefined = typeof pv?.mate === 'number'
+    ? { type: 'mate', value: pv.mate }
+    : typeof pv?.cp === 'number'
+      ? { type: 'cp', value: pv.cp }
+      : undefined;
+  return { bestMoveUci: uci, bestMove: move?.san || uci, depth: Number(data.depth || pv.depth || 0), score };
 }
 
 function getGameEnding(chess: Chess): string | null {
