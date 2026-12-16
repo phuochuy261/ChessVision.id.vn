@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Swords, X } from 'lucide-react';
 import { formatTimeControl, getSocket, request, type TimeControl } from '../../lib/online';
@@ -35,7 +35,7 @@ export default function AppShell({children}:{children:ReactNode}) {
   };
   const decline=(invite:FriendChallenge)=>{ getSocket().emit('friends:challenge-decline',{code:invite.code}); setInvites((list)=>list.filter((i)=>i.code!==invite.code)); };
   const colorText=(c:FriendChallenge['yourColor'])=>c==='w'?'bạn cầm Trắng':c==='b'?'bạn cầm Đen':'màu ngẫu nhiên';
-  return <div className="min-h-screen bg-[#181818] text-white"><Navbar onMenuClick={()=>setMobileOpen(true)}/><Sidebar mobileOpen={mobileOpen} onMobileClose={()=>setMobileOpen(false)} collapsed={collapsed} onCollapsedChange={setCollapsed}/><div className={`flex min-h-screen flex-col pt-16 transition-[padding] duration-200 ${collapsed?'lg:pl-20':'lg:pl-64'}`}><main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 sm:px-6 lg:px-8">{children}</main><div className="px-4 sm:px-6 lg:px-8"><Footer/></div></div>
+  return <div className="min-h-screen bg-[#181818] text-white"><Navbar onMenuClick={()=>setMobileOpen(true)}/><Sidebar mobileOpen={mobileOpen} onMobileClose={()=>setMobileOpen(false)} collapsed={collapsed} onCollapsedChange={setCollapsed}/><div className={`flex min-h-screen flex-col pt-16 transition-[padding] duration-200 ${collapsed?'lg:pl-20':'lg:pl-64'}`}><main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 sm:px-6 lg:px-8"><Suspense fallback={<div className="flex min-h-[50vh] items-center justify-center" role="status" aria-label="Đang tải"><div className="h-8 w-8 animate-spin rounded-full border-2 border-white/15 border-t-[#7FA650]"/></div>}>{children}</Suspense></main><div className="px-4 sm:px-6 lg:px-8"><Footer/></div></div>
     {(invites.length>0||inviteError)&&<div className="fixed bottom-4 right-4 z-[60] w-[min(360px,calc(100vw-2rem))] space-y-2">
       {inviteError&&<div className="flex items-start gap-2 rounded-xl border border-[#D9534F]/40 bg-[#2a1d1d] p-3 text-sm text-[#ef8d89] shadow-xl"><span className="flex-1">{inviteError}</span><button onClick={()=>setInviteError('')}><X size={16}/></button></div>}
       {invites.map((invite)=><div key={invite.code} className="rounded-xl border border-[#7FA650]/40 bg-[#202020] p-3 shadow-xl">

@@ -1,3 +1,4 @@
+import helmet from "helmet";
 import express, { Request, Response, NextFunction } from "express";
 import cors from "cors";
 import dotenv from "dotenv";
@@ -20,6 +21,10 @@ export function getAllowedOrigins(): string[] {
 const app = express();
 // Render (and most hosts) sit behind one proxy: needed for the real client IP in rate limits.
 app.set("trust proxy", 1);
+app.disable("x-powered-by");
+// Security headers (nosniff, no framing, HSTS, strict CSP for this JSON-only API).
+// CORP is relaxed because the website on another domain loads responses from here.
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 
 app.use(
   cors({
