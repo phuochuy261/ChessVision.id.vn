@@ -1,20 +1,11 @@
 import { canDragWith, useBoardPrefs } from '../lib/boardPrefs';
 import { playMoveSound, playSound } from '../lib/sound';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import ResizableBoard from '../components/chess/ResizableBoard';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
-import { ArrowLeft, Bot, Home } from 'lucide-react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { ArrowLeft, BookOpen, Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, FlaskConical, Lightbulb, Pause, Play, RefreshCw, Star, ThumbsUp, X } from 'lucide-react';
 import { api, getErrorMessage, type GameData, type MoveData } from '../lib/api';
 import {
   START_FEN,
@@ -56,6 +47,17 @@ export default function GameAnalysis() {
   const [explanationAuto, setExplanationAuto] = useState(false);
   const [showBestMove, setShowBestMove] = useState(false);
   const [boardOrientation, setBoardOrientation] = useState<'white' | 'black'>('white');
+  const [tab, setTab] = useState<'moves' | 'summary'>('moves');
+  const listRef = useRef<HTMLDivElement>(null);
+  const boardColumnRef = useRef<HTMLElement>(null);
+  const [panelHeight, setPanelHeight] = useState<number | undefined>(undefined);
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 1024px)');
+    const onChange = () => setWide(query.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
 
   const returnToGamePosition = () => {
     setExplanationAuto(false);
@@ -83,7 +85,7 @@ export default function GameAnalysis() {
     })();
   }, [id]);
 
-  const moves = game?.moves ?? [];
+  const moves = useMemo(() => game?.moves ?? [], [game]);
   const maxPly = moves.length;
 
   useEffect(() => {
@@ -158,14 +160,17 @@ export default function GameAnalysis() {
 
   const currentMove = plyIndex > 0 ? moves[plyIndex - 1] : null;
   const boardPrefs = useBoardPrefs();
-  // Lichess-style: a sound for each step through the game (forward = that move's sound).
+  // A sound for every move shown: stepping, clicking a move, auto-play. The side at the
+  // bottom of the board gets "your move" sound, the other side the opponent's.
   const previousPly = useRef(plyIndex);
+  const sideOf = (color: string) => ((color === 'w') === (boardOrientation === 'white') ? 'self' : 'opponent') as 'self' | 'opponent';
   useEffect(() => {
-    const step = plyIndex - previousPly.current;
+    const before = previousPly.current;
     previousPly.current = plyIndex;
-    if (Math.abs(step) !== 1) return;
-    if (step > 0 && currentMove) playMoveSound(currentMove.notation);
-    else playSound('move');
+    if (before === plyIndex) return;
+    if (plyIndex > before && currentMove) playMoveSound(currentMove.notation, sideOf(currentMove.color));
+    else playSound('move', false, 'opponent');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plyIndex, currentMove]);
   const explanationLine = useMemo(() => {
     if (!currentMove?.analysis) return [];
@@ -182,6 +187,20 @@ export default function GameAnalysis() {
     () => buildVariationState(explanationStartFen || START_FEN, explanationLine, explanationStep),
     [explanationStartFen, explanationLine, explanationStep]
   );
+
+  // Sound for each move of the explained line (the line starts with the side that just moved).
+  const previousStep = useRef(0);
+  useEffect(() => {
+    const before = previousStep.current;
+    previousStep.current = explanationStep;
+    if (!showExplanation || explanationStep === before || !currentMove) return;
+    if (explanationStep > before) {
+      const san = variation.sanMoves[explanationStep - 1];
+      const mover = explanationStep % 2 === 1 ? currentMove.color : (currentMove.color === 'w' ? 'b' : 'w');
+      if (san) playMoveSound(san, sideOf(mover));
+    } else playSound('move', false, 'opponent');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [explanationStep, showExplanation]);
 
   useEffect(() => {
     if (!showExplanation || !explanationAuto || explanationStep >= explanationLine.length) {
@@ -237,24 +256,6 @@ export default function GameAnalysis() {
   const whiteAcc = legacyAcc ? stats!.accuracy : (stats?.whiteAccuracy ?? stats?.accuracy);
   const blackAcc = legacyAcc ? stats!.accuracy : (stats?.blackAccuracy ?? stats?.accuracy);
 
-  const chartData = useMemo(() => {
-    if (!game?.statistics) return [];
-    return [
-      { name: 'Book', keys: ['Book'], fill: '#38bdf8' },
-      { name: 'Thiên tài', keys: ['Brilliant'], fill: '#26c2a3' },
-      { name: 'Tuyệt vời', keys: ['Great'], fill: '#3b82f6' },
-      { name: 'Tốt nhất', keys: ['Best'], fill: '#6aaa64' },
-      { name: 'Xuất sắc', keys: ['Excellent'], fill: '#95bb4a' },
-      { name: 'Tốt', keys: ['Good'], fill: '#b4c45a' },
-      { name: 'Thiếu chính xác', keys: ['Inaccuracy', 'Miss'], fill: '#f6c431' },
-      { name: 'Sai lầm', keys: ['Mistake'], fill: '#fb923c' },
-      { name: 'Nghiêm trọng', keys: ['Blunder'], fill: '#ef4444' },
-    ].map((item) => ({
-      name: item.name,
-      fill: item.fill,
-      count: game.moves.filter((move) => item.keys.includes(move.analysis?.moveQuality || '')).length,
-    }));
-  }, [game]);
 
   const moveRows = useMemo(() => {
     const rows: { number: number; white?: MoveData; black?: MoveData }[] = [];
@@ -269,6 +270,27 @@ export default function GameAnalysis() {
     }
     return rows;
   }, [moves]);
+
+  // The review panel matches the board column's height, so the page never scrolls.
+  useLayoutEffect(() => {
+    const el = boardColumnRef.current;
+    if (!el) return;
+    const update = () => setPanelHeight(el.offsetHeight);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [game]);
+  // Keep the current move visible in the list.
+  useEffect(() => {
+    // Scroll only the list (scrollIntoView would also scroll the page on phones).
+    const list = listRef.current;
+    const row = list?.querySelector<HTMLElement>(`[data-ply="${plyIndex}"]`);
+    if (!list || !row) return;
+    const top = row.offsetTop;
+    if (top < list.scrollTop) list.scrollTop = top - 4;
+    else if (top + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top + row.offsetHeight - list.clientHeight + 4;
+  }, [plyIndex, tab]);
 
   const handleFreePieceDrop = ({
     sourceSquare,
@@ -286,6 +308,7 @@ export default function GameAnalysis() {
         promotion: 'q',
       });
       if (!move) return false;
+      playMoveSound(move.san, sideOf(move.color));
       if (!freeMode) { setFreeHistory([currentFen, chess.fen()]); setFreeHistoryIndex(1); }
       else { const next=[...freeHistory.slice(0, freeHistoryIndex + 1), chess.fen()]; setFreeHistory(next); setFreeHistoryIndex(next.length - 1); }
       setFreeMode(true);
@@ -319,433 +342,404 @@ export default function GameAnalysis() {
     );
   }
 
+  const whiteBottom = boardOrientation === 'white';
+  const topColor: 'w' | 'b' = whiteBottom ? 'b' : 'w';
+  const bottomColor: 'w' | 'b' = whiteBottom ? 'w' : 'b';
+  const badgeSquare = !freeMode && !showExplanation && !showBestMove && currentMove?.analysis ? playedTo(currentMove) : null;
+  const badgeQuality = currentMove?.analysis?.moveQuality;
+  const canExplain = Boolean(currentMove?.analysis && EXPLAINABLE.has(currentMove.analysis.moveQuality));
+  const goPly = (ply: number) => { setAutoPlay(false); setFreeMode(false); setPlyIndex(Math.max(0, Math.min(maxPly, ply))); };
+  const step = (delta: number) => {
+    setAutoPlay(false);
+    if (showExplanation) { setExplanationAuto(false); setExplanationStep((s) => Math.max(0, Math.min(explanationLine.length, s + delta))); return; }
+    if (freeMode) {
+      const next = Math.max(0, Math.min(freeHistory.length - 1, freeHistoryIndex + delta));
+      setFreeHistoryIndex(next); if (freeHistory[next]) setFreeFen(freeHistory[next]);
+      return;
+    }
+    setPlyIndex((p) => Math.max(0, Math.min(maxPly, p + delta)));
+  };
+  const jumpEdge = (end: boolean) => {
+    setAutoPlay(false);
+    if (showExplanation) { setExplanationAuto(false); setExplanationStep(end ? explanationLine.length : 0); return; }
+    if (freeMode) { const i = end ? freeHistory.length - 1 : 0; setFreeHistoryIndex(i); if (freeHistory[i]) setFreeFen(freeHistory[i]); return; }
+    setPlyIndex(end ? maxPly : 0);
+  };
+
+  const playerBar = (color: 'w' | 'b') => {
+    const name = playerName(color === 'w' ? game.white : game.black, color);
+    const elo = color === 'w' ? game.whiteElo : game.blackElo;
+    const pieces = color === 'w' ? captured.byWhite : captured.byBlack;
+    const lead = (color === 'w' ? 1 : -1) * (captured.whiteMaterial - captured.blackMaterial);
+    return (
+      <div className="flex h-9 items-center gap-2.5 px-1 text-sm">
+        <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-base ${color === 'w' ? 'bg-[#f0f0f0] text-black' : 'bg-[#1c1c1c] text-white ring-1 ring-white/15'}`}>{color === 'w' ? '♔' : '♚'}</span>
+        <span className="truncate font-semibold text-white">{name}</span>
+        {elo && <span className="text-xs text-[#999]">({elo})</span>}
+        <span className="ml-1 flex items-center text-[15px] leading-none text-[#bbb]" aria-label="Quân đã ăn">
+          {CAPTURE_ORDER.flatMap((piece) => pieces.filter((p) => p === piece)).map((piece, i) => (
+            <span key={i} className="-mr-1">{PIECE_GLYPHS[color === 'w' ? 'b' : 'w'][piece]}</span>
+          ))}
+          {lead > 0 && <span className="ml-2 text-xs font-semibold text-[#999]">+{lead}</span>}
+        </span>
+      </div>
+    );
+  };
+
   return (
-    <div className="ui-fade-in flex flex-col">
-      <header className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#232323] px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
-          <button
-            onClick={() => navigate(-1)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-bg-panel-light hover:bg-border-dark text-white text-sm font-bold transition-all border border-border-dark cursor-pointer shadow-sm hover:scale-[1.02]"
-            title="Quay lại màn hình trước"
+    <div className="ui-fade-in mx-auto flex w-full flex-col items-center gap-4 lg:flex-row lg:items-start lg:justify-center" data-analysis-page>
+      {/* Board column */}
+      <section ref={boardColumnRef} className="flex min-w-0 flex-col">
+        {playerBar(topColor)}
+        <div className="flex items-stretch gap-2">
+          <div
+            className="relative w-6 shrink-0 overflow-hidden rounded-[3px] bg-[#403d39]"
+            title={`Đánh giá: ${evalText} (góc nhìn Trắng)`}
+            style={{ transform: whiteBottom ? undefined : 'rotate(180deg)' }}
           >
-            <span>←</span>
-            <span className="hidden sm:inline">Quay lại</span>
-          </button>
-          <button
-            onClick={() => navigate('/dashboard')}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-bg-panel-light hover:bg-border-dark text-gray-300 hover:text-white text-sm font-semibold transition-all border border-border-dark cursor-pointer shadow-sm"
-            title="Trở về Dashboard"
-          >
-            <Home size={15}/>
-            <span className="hidden xl:inline">Dashboard</span>
-          </button>
-          <div className="h-6 w-px bg-border-dark mx-1 hidden sm:block" />
-          <div className="text-white font-bold text-lg m-0 flex items-center gap-2">
-            <span>Game Review</span>
-            <span className="text-gray-400 font-normal text-sm">{game.result}</span>
-          </div>
-          <div className="min-w-0 truncate rounded-lg border border-border-dark bg-bg-panel-light px-3 py-1.5 text-xs" title={opening}>
-            <span className="text-gray-500">Khai cuộc: </span>
-            <span className="font-semibold text-white">{opening}</span>
-          </div>
-          <div className="hidden 2xl:flex rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs items-center gap-1.5">
-            <Bot size={14} className="text-gray-400"/><span className="text-gray-400">Engine:</span>
-            <span className="font-bold text-sky-300">
-              {game.engineSource === 'online'
-                ? 'Lichess Cloud Evaluation (Online)'
-                : 'Stockfish 18 Native · AVX-VNNI (Offline)'}
-            </span>
-          </div>
-        </div>
-        <div className="hidden shrink-0 text-xs text-gray-400 font-medium 2xl:block">
-          Phím ← → để lật nước • Xanh lá: nước đi • Xanh dương: gợi ý engine
-        </div>
-      </header>
-
-      <main className="flex w-full flex-1 flex-wrap items-start justify-center gap-5">
-        {/* Left: players + board + controls */}
-        <section className="flex w-max min-w-0 max-w-full flex-col gap-4">
-          {/* Board + eval bar */}
-          <div className="bg-bg-panel border border-border-dark rounded-xl p-3">
-            <div className="flex gap-3 items-stretch justify-center">
-              {/* Eval bar */}
-              <div
-                className="w-7 sm:w-8 rounded-md overflow-hidden flex flex-col border border-border-dark relative shrink-0"
-                title={`Eval: ${evalText} (góc nhìn Trắng)`}
-              >
-                <div
-                  className="bg-zinc-900 transition-all duration-300"
-                  style={{ height: `${100 - barPercent}%` }}
-                />
-                <div
-                  className="bg-white transition-all duration-300 flex-1"
-                  style={{ height: `${barPercent}%` }}
-                />
-                <div className="absolute inset-x-0 bottom-1 text-center text-[9px] font-bold text-zinc-800 drop-shadow">
-                  {evalText}
-                </div>
-              </div>
-
-              <ResizableBoard
-                storageId="analysis"
-                reserveWidth={84}
-                reserveBelow={44}
-                overlay={<>{(showExplanation || showBestMove) && (
-                  <button
-                    type="button"
-                    onClick={returnToGamePosition}
-                    className="absolute left-3 top-3 z-20 flex items-center gap-2 rounded-lg border border-white/15 bg-[#181818]/95 px-3 py-2 text-sm font-semibold text-white shadow-lg backdrop-blur transition hover:bg-[#2b2b2b] cursor-pointer"
-                    title="Trở lại vị trí sau nước đi đang xem"
-                  >
-                    <ArrowLeft size={16} />
-                    Quay lại thế cờ
-                  </button>
-                )}</>}
-              >
-                <Chessboard
-                  options={{
-                    id: 'analysis-board',
-                    position: currentFen,
-                    boardOrientation: boardOrientation,
-                    animationDurationInMs: 180,
-                    showAnimations: true,
-                    dragActivationDistance: 2,
-                    draggingPieceStyle: { filter: 'drop-shadow(0 10px 12px rgba(0,0,0,.38))', transform: 'scale(1.07)' },
-                    draggingPieceGhostStyle: { opacity: 0.22 },
-                    dropSquareStyle: { boxShadow: 'inset 0 0 0 4px rgba(127,166,80,.72)' },
-                    allowDragging: canDragWith(boardPrefs.moveMode),
-                    onPieceDrop: handleFreePieceDrop,
-                    allowDrawingArrows: true,
-                    clearArrowsOnPositionChange: true,
-                    arrows,
-                    squareStyles,
-                    boardStyle: {
-                      width: '100%',
-                      height: 'auto',
-                      aspectRatio: '1 / 1',
-                      gap: 0,
-                      alignContent: 'start',
-                      borderRadius: '4px',
-                      boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
-                    },
-                    darkSquareStyle: { backgroundColor: '#769656' },
-                    lightSquareStyle: { backgroundColor: '#eeeed2' },
-                  }}
-                />
-              </ResizableBoard>
+            <div className="absolute inset-x-0 bottom-0 bg-[#f0f0f0] transition-[height] duration-300 ease-out" style={{ height: `${barPercent}%` }} />
+            <div
+              className={`absolute inset-x-0 text-center text-[9px] font-bold ${barPercent >= 50 ? 'bottom-1 text-[#333]' : 'top-1 text-[#eee]'}`}
+              style={{ transform: whiteBottom ? undefined : 'rotate(180deg)' }}
+            >
+              {evalText}
             </div>
-
-            {freeMode && (
-              <div className="mx-auto mt-3 flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs">
-                <span className="text-sky-200">Phân tích tự do · {freeLoading ? 'Stockfish đang tính…' : stockfishOn && freeAnalysis ? `Gợi ý: ${freeAnalysis.bestMove}` : 'Stockfish đang tắt'}</span>
-                <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => setStockfishOn((value) => !value)} className="rounded bg-bg-panel-light px-2.5 py-1.5 font-semibold text-white cursor-pointer">
-                    Stockfish 18: {stockfishOn ? 'Bật' : 'Tắt'}
-                  </button>
-                  <button type="button" onClick={() => { setFreeMode(false); setFreeAnalysis(null); }} className="rounded bg-white/10 px-2.5 py-1.5 font-semibold text-white cursor-pointer">
-                    ← Trở về ván đấu
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="mx-auto w-full pl-0 sm:pl-11">
-              <CapturedPiecesPanel captured={captured} />
-            </div>
-
-            <div className="flex flex-wrap gap-2 mt-3 justify-center">
-              <NavBtn
-                title="Đầu ván"
-                onClick={() => {
-                  setAutoPlay(false);
-                  if (showExplanation) { setExplanationAuto(false); setExplanationStep(0); } else if (freeMode) { setFreeHistoryIndex(0); if(freeHistory[0])setFreeFen(freeHistory[0]); } else setPlyIndex(0);
-                }}
-              >
-                ⏮
-              </NavBtn>
-              <NavBtn
-                title="Nước trước"
-                onClick={() => {
-                  setAutoPlay(false);
-                  if (showExplanation) { setExplanationAuto(false); setExplanationStep(step=>Math.max(0,step-1)); } else if (freeMode) { const next=Math.max(0,freeHistoryIndex-1); setFreeHistoryIndex(next); if(freeHistory[next])setFreeFen(freeHistory[next]); } else setPlyIndex((p) => Math.max(0, p - 1));
-                }}
-              >
-                ◀
-              </NavBtn>
-              <button
-                onClick={() => showExplanation ? setExplanationAuto(v => !v) : setAutoPlay((v) => !v)}
-                className="px-4 py-2 bg-brand-primary hover:bg-brand-primary-hover text-bg-dark font-bold rounded transition-colors cursor-pointer text-sm"
-              >
-                {autoPlay ? '⏸ Dừng' : '▶ Auto'}
-              </button>
-              <NavBtn
-                title="Nước tiếp"
-                onClick={() => {
-                  setAutoPlay(false);
-                  if (showExplanation) { setExplanationAuto(false); setExplanationStep(step=>Math.min(explanationLine.length,step+1)); } else if (freeMode) { const next=Math.min(freeHistory.length-1,freeHistoryIndex+1); setFreeHistoryIndex(next); if(freeHistory[next])setFreeFen(freeHistory[next]); } else setPlyIndex((p) => Math.min(maxPly, p + 1));
-                }}
-              >
-                ▶
-              </NavBtn>
-              <NavBtn
-                title="Cuối ván"
-                onClick={() => {
-                  setAutoPlay(false);
-                  if (showExplanation) { setExplanationAuto(false); setExplanationStep(explanationLine.length); } else if (freeMode) { const last=freeHistory.length-1; setFreeHistoryIndex(last); if(freeHistory[last])setFreeFen(freeHistory[last]); } else setPlyIndex(maxPly);
-                }}
-              >
-                ⏭
-              </NavBtn>
+          </div>
+          <ResizableBoard
+            storageId="analysis"
+            reserveWidth={wide ? 32 + 400 + 24 : 32}
+            reserveBelow={36 + 8}
+            overlay={<>{(showExplanation || showBestMove) && (
               <button
                 type="button"
-                onClick={() => setBoardOrientation((prev) => (prev === 'white' ? 'black' : 'white'))}
-                className="px-3 py-2 bg-bg-panel-light hover:bg-border-dark text-white font-bold rounded transition-colors cursor-pointer text-xs border border-border-dark flex items-center gap-1"
-                title="Xoay bàn cờ xem bên quân đen hoặc trắng"
+                onClick={returnToGamePosition}
+                className="absolute left-3 top-3 z-20 flex items-center gap-2 rounded-lg border border-white/15 bg-[#181818]/95 px-3 py-2 text-sm font-semibold text-white shadow-lg backdrop-blur transition hover:bg-[#2b2b2b] cursor-pointer"
               >
-                🔄 Xoay bàn ({boardOrientation === 'white' ? 'Trắng' : 'Đen'})
+                <ArrowLeft size={16} />
+                Quay lại thế cờ
               </button>
-            </div>
-            <p className="text-center text-xs text-gray-500 mt-2">
-              Ply {plyIndex}/{maxPly}
-              {currentMove ? ` · ${currentMove.moveNumber}. ${currentMove.color === 'b' ? '...' : ''}${currentMove.notation}` : ' · Start'}
-            </p>
+            )}</>}
+          >
+            <Chessboard
+              options={{
+                id: 'analysis-board',
+                position: currentFen,
+                boardOrientation,
+                animationDurationInMs: 160,
+                showAnimations: true,
+                dragActivationDistance: 2,
+                draggingPieceStyle: { filter: 'drop-shadow(0 10px 12px rgba(0,0,0,.38))', transform: 'scale(1.07)' },
+                draggingPieceGhostStyle: { opacity: 0.22 },
+                dropSquareStyle: { boxShadow: 'inset 0 0 0 4px rgba(127,166,80,.72)' },
+                allowDragging: canDragWith(boardPrefs.moveMode),
+                onPieceDrop: handleFreePieceDrop,
+                allowDrawingArrows: true,
+                clearArrowsOnPositionChange: true,
+                arrows,
+                squareStyles,
+                squareRenderer: ({ square, children }) => (
+                  <div style={{ width: '100%', height: '100%', position: 'relative', ...squareStyles[square] }}>
+                    {children}
+                    {square === badgeSquare && badgeQuality && <QualityIcon quality={badgeQuality} className="ui-badge-pop absolute -right-[14%] -top-[14%] z-10 h-[42%] w-[42%] shadow-[0_2px_6px_rgba(0,0,0,.45)]" />}
+                  </div>
+                ),
+                boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1', gap: 0, alignContent: 'start', borderRadius: '3px', boxShadow: '0 8px 24px rgba(0,0,0,0.35)' },
+                darkSquareStyle: { backgroundColor: '#769656' },
+                lightSquareStyle: { backgroundColor: '#eeeed2' },
+              }}
+            />
+          </ResizableBoard>
+        </div>
+        {playerBar(bottomColor)}
+      </section>
+
+      {/* Review panel: always the height of the board area, only the move list scrolls */}
+      <aside
+        className="flex w-full max-w-[560px] flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-[#262522] lg:w-[400px] lg:max-w-none"
+        style={wide ? { height: panelHeight } : undefined}
+      >
+        <header className="flex items-center gap-2 border-b border-white/[0.06] px-3 py-2.5">
+          <button type="button" onClick={() => navigate(-1)} className="rounded-md p-1.5 text-[#aaa] transition hover:bg-white/[0.06] hover:text-white cursor-pointer" title="Quay lại"><ArrowLeft size={18} /></button>
+          <div className="min-w-0 flex-1 text-center">
+            <div className="text-[15px] font-bold text-white">Xem lại ván đấu</div>
+            <div className="truncate text-[11px] text-[#999]" title={opening}>{opening} · {game.result}</div>
           </div>
-        </section>
+          <button type="button" onClick={() => setBoardOrientation((o) => (o === 'white' ? 'black' : 'white'))} className="rounded-md p-1.5 text-[#aaa] transition hover:bg-white/[0.06] hover:text-white cursor-pointer" title="Xoay bàn cờ"><RefreshCw size={17} /></button>
+        </header>
 
-        {/* Right panel */}
-        <section className="flex min-w-[300px] max-w-[520px] flex-1 flex-col gap-4">
-          {/* Accuracy cards — both players like Chess.com */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="bg-bg-panel border border-border-dark rounded-xl px-3 py-2.5 flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-white text-black flex items-center justify-center font-bold text-lg">
-                ♔
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-white font-semibold truncate flex items-center gap-1.5">
-                  <span>{game.white}</span>
-                  {game.whiteElo && (
-                    <span className="text-xs px-1.5 py-0.5 rounded bg-white/10 text-gray-300 font-mono font-normal">
-                      ({game.whiteElo})
-                    </span>
-                  )}
+        <div className="grid grid-cols-2 gap-px border-b border-white/[0.06] bg-white/[0.06] text-center">
+          {(['w', 'b'] as const).map((color) => {
+            const acc = color === 'w' ? whiteAcc : blackAcc;
+            return (
+              <div key={color} className="bg-[#262522] px-3 py-2">
+                <div className="truncate text-[11px] text-[#999]">{playerName(color === 'w' ? game.white : game.black, color)}</div>
+                <div className={`mt-0.5 inline-block rounded px-2 py-0.5 text-lg font-bold leading-tight ${color === 'w' ? 'bg-[#f0f0f0] text-[#222]' : 'bg-[#1c1c1c] text-white ring-1 ring-white/10'}`}>
+                  {acc != null ? acc.toFixed(1) : '—'}
                 </div>
-                <div className="text-xs text-gray-400">Trắng</div>
+                <div className="mt-0.5 text-[10px] uppercase tracking-wider text-[#777]">Độ chính xác</div>
               </div>
-              <div className="text-right">
-                <div className="text-[10px] uppercase tracking-wide text-gray-500">Accuracy</div>
-                <div className="text-2xl font-bold text-brand-primary leading-none">
-                  {whiteAcc != null ? whiteAcc.toFixed(1) : '—'}
-                  <span className="text-sm">%</span>
-                </div>
-                {game.statistics?.whiteAvgCentipawnLoss != null && (
-                  <div className="text-[10px] text-gray-500 mt-1">
-                    ACPL {game.statistics.whiteAvgCentipawnLoss.toFixed(0)}
-                  </div>
-                )}
+            );
+          })}
+        </div>
+
+        {/* Coach card */}
+        <div key={freeMode ? 'free' : currentMove?.id || 'start'} className="ui-surface-enter border-b border-white/[0.06] px-3 py-3">
+          {freeMode ? (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-sky-200"><FlaskConical size={16} /> Phân tích tự do</div>
+              <p className="text-[13px] leading-5 text-[#bbb]">
+                {freeLoading ? 'Stockfish đang tính…' : stockfishOn && freeAnalysis ? <>Nước tốt nhất: <b className="text-white">{freeAnalysis.bestMove}</b> · {formatStoredEval(freeAnalysis.score.type, freeAnalysis.score.value)}</> : 'Stockfish đang tắt.'}
+              </p>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setStockfishOn((v) => !v)} className="flex-1 rounded-lg bg-white/[0.07] px-3 py-2 text-xs font-semibold text-white hover:bg-white/[0.12] cursor-pointer">Stockfish: {stockfishOn ? 'Bật' : 'Tắt'}</button>
+                <button type="button" onClick={() => { setFreeMode(false); setFreeAnalysis(null); }} className="flex-1 rounded-lg bg-[#81b64c] px-3 py-2 text-xs font-bold text-white hover:brightness-110 cursor-pointer">Trở về ván đấu</button>
               </div>
             </div>
-
-            <div className="bg-bg-panel border border-border-dark rounded-xl px-3 py-2.5 flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-zinc-900 text-white border border-border-dark flex items-center justify-center font-bold text-lg">
-                ♚
+          ) : currentMove ? (
+            <>
+              <div className="flex items-start gap-2.5">
+                {currentMove.analysis && <QualityIcon quality={currentMove.analysis.moveQuality} className="mt-0.5 h-7 w-7 shrink-0" />}
+                <div className="min-w-0 flex-1">
+                  <div className="text-[15px] font-semibold leading-6 text-white">
+                    <span style={{ color: QUALITY[currentMove.analysis?.moveQuality || '']?.color }}>{currentMove.moveNumber}{currentMove.color === 'w' ? '.' : '…'} {currentMove.notation}</span>
+                    <span className="text-[#ddd]"> {QUALITY[currentMove.analysis?.moveQuality || '']?.phrase ?? ''}</span>
+                  </div>
+                  <p className="mt-1 text-[13px] leading-5 text-[#aaa]">
+                    {showExplanation
+                      ? explanationStep === 0 ? 'Xem biến cờ phía sau nước này — dùng ◀ ▶ để đi từng nước.' : `Biến: ${variation.sanMoves.join(' ')}`
+                      : coachLine(currentMove)}
+                  </p>
+                </div>
+                <span className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-xs font-bold ${evalWhiteFavoured(currentMove) ? 'bg-[#f0f0f0] text-[#222]' : 'bg-[#1c1c1c] text-white ring-1 ring-white/10'}`}>{evalText}</span>
               </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-white font-semibold truncate flex items-center gap-1.5">
-                  <span>{game.black}</span>
-                  {game.blackElo && (
-                    <span className="text-xs px-1.5 py-0.5 rounded bg-white/10 text-gray-300 font-mono font-normal">
-                      ({game.blackElo})
-                    </span>
-                  )}
-                </div>
-                <div className="text-xs text-gray-400">Đen</div>
-              </div>
-              <div className="text-right">
-                <div className="text-[10px] uppercase tracking-wide text-gray-500">Accuracy</div>
-                <div className="text-2xl font-bold text-sky-300 leading-none">
-                  {blackAcc != null ? blackAcc.toFixed(1) : '—'}
-                  <span className="text-sm">%</span>
-                </div>
-                {game.statistics?.blackAvgCentipawnLoss != null && (
-                  <div className="text-[10px] text-gray-500 mt-1">
-                    ACPL {game.statistics.blackAvgCentipawnLoss.toFixed(0)}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Move classification */}
-          <div key={currentMove?.id || 'start'} data-review-quality className={`ui-surface-enter rounded-xl border p-4 ${qMeta.bgClass} ${qMeta.borderClass}`}>
-            <div className="text-xs text-gray-400 mb-1">Nước đi hiện tại</div>
-            {currentMove ? (
-              <>
-                <div className="border-b border-white/10 pb-2 mb-3">
-                  <div className={`text-lg font-bold ${qMeta.textClass}`}>
-                    {currentMove.moveNumber}. {currentMove.notation} - {qMeta.label}
-                  </div>
-                </div>
-                <div className="space-y-3 text-sm leading-6 text-gray-200">
-                  <div>
-                    <span className="font-semibold text-gray-400">Sự thay đổi thế trận: </span>
-                    <span className="font-mono font-bold text-white">
-                      {formatStoredEval(currentMove.analysis?.evalBeforeType, currentMove.analysis?.evalBeforeScore)} ➔ {evalText}
-                    </span>
-                    <span className="text-gray-400 text-xs ml-1">
-                      (Win%: {currentMove.analysis?.winChanceBefore ?? '—'}% ➔ {currentMove.analysis?.winChanceAfter ?? '—'}%)
-                    </span>
-                  </div>
-                  <div>
-                    <span className="font-semibold text-gray-400">Phân tích thuật toán: </span>
-                    <span>{cleanClassificationReason(currentMove)}</span>
-                  </div>
-                  {currentMove.analysis?.suggestionMove && (
-                    <div className="rounded-lg bg-blue-500/10 border border-blue-500/30 p-2.5">
-                      <span className="font-semibold text-sky-300">Biến thế tối ưu (Nếu đi sai): </span>
-                      <span className="font-bold text-white">{currentMove.analysis.suggestionMove}</span>
-                      <span className="text-xs text-gray-300 block mt-0.5">Lựa chọn số 1 của Stockfish giúp duy trì lợi thế vị thế.</span>
-                    </div>
-                  )}
-                </div>
-
-                {currentMove.analysis?.bestMoveUci && (
-                  <button
-                    type="button"
-                    onClick={() => setShowBestMove((visible) => !visible)}
-                    data-best-move-button
-                    data-active={showBestMove ? 'true' : 'false'}
-                    className={`mt-3 w-full rounded-lg px-4 py-2 text-sm font-bold cursor-pointer ${
-                      showBestMove
-                        ? 'bg-blue-500 text-white'
-                        : 'bg-blue-500/15 text-blue-200 ring-1 ring-blue-500/30 hover:bg-blue-500/25'
-                    }`}
-                  >
-                    {showBestMove ? 'Ẩn nước đi tốt nhất' : 'Hiện nước đi tốt nhất'}
+              <div className="mt-3 flex gap-2">
+                {currentMove.analysis?.bestMoveUci && !QUALITY_IS_TOP.has(currentMove.analysis.moveQuality) && (
+                  <button type="button" onClick={() => setShowBestMove((v) => !v)} data-best-move-button data-active={showBestMove ? 'true' : 'false'}
+                    className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] font-semibold transition cursor-pointer ${showBestMove ? 'bg-[#81b64c] text-white' : 'bg-white/[0.07] text-white hover:bg-white/[0.12]'}`}>
+                    <Star size={14} className="shrink-0" /> {showBestMove ? 'Ẩn' : <>Tốt nhất<span className="hidden sm:inline">: {currentMove.analysis.bestMove}</span></>}
                   </button>
                 )}
-
-                {(currentMove.analysis?.moveQuality === 'Blunder' ||
-                  currentMove.analysis?.moveQuality === 'Mistake' ||
-                  currentMove.analysis?.moveQuality === 'Miss' ||
-                  currentMove.analysis?.moveQuality === 'Inaccuracy' ||
-                  currentMove.analysis?.moveQuality === 'Brilliant' ||
-                  currentMove.analysis?.moveQuality === 'Great' ||
-                  currentMove.analysis?.moveQuality === 'Best') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAutoPlay(false);
-                      setExplanationStep(0);
-                      setExplanationAuto(true);
-                      setShowExplanation(true);
-                    }}
-                    className="mt-3 w-full rounded-lg bg-white/10 px-4 py-2.5 text-sm font-bold text-white ring-1 ring-white/15 hover:bg-white/15 cursor-pointer"
-                  >
-                    Giải thích chi tiết chiến thuật (Tại sao?)
+                {canExplain && (
+                  <button type="button" onClick={() => { setAutoPlay(false); setExplanationStep(0); setExplanationAuto(!showExplanation); setShowExplanation((v) => !v); }}
+                    className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] font-semibold transition cursor-pointer ${showExplanation ? 'bg-sky-600 text-white' : 'bg-white/[0.07] text-white hover:bg-white/[0.12]'}`}>
+                    <Lightbulb size={14} className="shrink-0" /> {showExplanation ? 'Thoát' : 'Giải thích'}
                   </button>
                 )}
-              </>
-            ) : (
-              <div className="text-white font-semibold">Vị trí ban đầu — bắt đầu lật nước để review</div>
-            )}
-          </div>
-
-          <MoveDefinitions />
-
-          {/* Quality breakdown */}
-          {chartData.length > 0 && (
-            <div data-review-chart className="bg-bg-panel border border-border-dark rounded-xl p-4">
-              <h3 className="text-sm font-bold text-white mb-3 m-0">Phân loại nước đi (cả ván)</h3>
-              <div className="h-36">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#403e3a" />
-                    <XAxis dataKey="name" tick={{ fill: '#9ca3af', fontSize: 10 }} />
-                    <YAxis allowDecimals={false} tick={{ fill: '#9ca3af', fontSize: 10 }} />
-                    <Tooltip
-                      contentStyle={{
-                        background: '#312e2b',
-                        border: '1px solid #403e3a',
-                        borderRadius: 8,
-                      }}
-                    />
-                    <Bar dataKey="count" fill="#81b64c" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+                <button type="button" onClick={() => step(1)} disabled={!showExplanation && plyIndex >= maxPly}
+                  className="flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#81b64c] px-3 py-2 text-[13px] font-bold text-white shadow-[0_3px_0_#5d8a35] transition hover:brightness-110 disabled:opacity-40 cursor-pointer disabled:cursor-default">
+                  Tiếp theo <ChevronRight size={15} />
+                </button>
               </div>
-              <div className="flex flex-wrap gap-2 mt-3">
-                {chartData.map((c) => (
-                  <span
-                    key={c.name}
-                    className="text-[11px] px-2 py-0.5 rounded-full bg-bg-panel-light text-gray-300 border border-border-dark"
-                  >
-                    <span
-                      className="inline-block w-2 h-2 rounded-full mr-1"
-                      style={{ background: c.fill }}
-                    />
-                    {c.name}: {c.count}
-                  </span>
-                ))}
+            </>
+          ) : (
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-[15px] font-semibold text-white">Sẵn sàng xem lại</div>
+                <p className="mt-0.5 text-[13px] text-[#aaa]">Đi từng nước để xem đánh giá. Phím ← → cũng dùng được.</p>
               </div>
+              <button type="button" onClick={() => step(1)} className="flex items-center gap-1 rounded-lg bg-[#81b64c] px-4 py-2 text-[13px] font-bold text-white shadow-[0_3px_0_#5d8a35] hover:brightness-110 cursor-pointer">Bắt đầu <ChevronRight size={15} /></button>
             </div>
           )}
+        </div>
 
-          {/* Move list */}
-          <div className="bg-bg-panel border border-border-dark rounded-xl p-4 flex-1 min-h-[280px]">
-            <h3 className="text-sm font-bold text-white mb-3 m-0">Danh sách nước đi</h3>
-            <div className="bg-bg-panel-light rounded-lg border border-border-dark max-h-[360px] overflow-y-auto p-1">
-              <table className="w-full text-sm text-left">
-                <thead className="sticky top-0 bg-bg-panel-light">
-                  <tr className="text-gray-500 border-b border-border-dark text-xs">
-                    <th className="py-2 px-2 w-10">#</th>
-                    <th className="py-2 px-1">Trắng</th>
-                    <th className="py-2 px-1">Đen</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {moveRows.map((row) => (
-                    <tr key={row.number} className="border-b border-border-dark/40">
-                      <td className="py-1.5 px-2 text-gray-500 text-xs">{row.number}.</td>
-                      <MoveCell
-                        move={row.white}
-                        active={!!row.white && plyIndex === row.white.ply}
-                        onClick={() => row.white && setPlyIndex(row.white.ply)}
-                      />
-                      <MoveCell
-                        move={row.black}
-                        active={!!row.black && plyIndex === row.black.ply}
-                        onClick={() => row.black && setPlyIndex(row.black.ply)}
-                      />
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        {/* Tabs */}
+        <div className="flex border-b border-white/[0.06] text-[13px] font-semibold">
+          {(['moves', 'summary'] as const).map((t) => (
+            <button key={t} type="button" onClick={() => setTab(t)} className={`flex-1 py-2 transition cursor-pointer ${tab === t ? 'border-b-2 border-[#81b64c] text-white' : 'text-[#888] hover:text-[#ccc]'}`}>
+              {t === 'moves' ? 'Nước đi' : 'Tổng kết'}
+            </button>
+          ))}
+        </div>
+
+        <div ref={listRef} className="relative max-h-[300px] min-h-[160px] flex-1 overflow-y-auto overscroll-contain lg:max-h-none">
+          {tab === 'moves' ? (
+            <div className="py-1 text-[13px]">
+              {moveRows.map((row) => (
+                <div key={row.number} className="grid grid-cols-[38px_1fr_1fr] items-center odd:bg-white/[0.02]">
+                  <span className="pl-3 text-[#777]">{row.number}.</span>
+                  {[row.white, row.black].map((m, i) => m ? (
+                    <button key={m.id} type="button" data-ply={m.ply} onClick={() => goPly(m.ply)}
+                      className={`mx-0.5 my-0.5 flex items-center gap-1.5 rounded px-2 py-1 text-left transition cursor-pointer ${plyIndex === m.ply && !freeMode ? 'bg-white/[0.14] font-bold text-white' : 'hover:bg-white/[0.06]'}`}
+                      style={plyIndex === m.ply && !freeMode ? undefined : { color: LIST_COLOR.has(m.analysis?.moveQuality || '') ? QUALITY[m.analysis!.moveQuality].color : '#d4d4d4' }}>
+                      {LIST_ICON.has(m.analysis?.moveQuality || '') ? <QualityIcon quality={m.analysis!.moveQuality} className="h-4 w-4 shrink-0" /> : <span className="w-4 shrink-0" />}
+                      {m.notation}
+                    </button>
+                  ) : <span key={i} />)}
+                </div>
+              ))}
             </div>
-          </div>
-        </section>
-      </main>
+          ) : (
+            <ReviewSummary moves={moves} engine={game.engineSource} />
+          )}
+        </div>
+
+        <EvalGraph moves={moves} ply={freeMode ? -1 : plyIndex} onSelect={goPly} />
+
+        <div className="grid grid-cols-5 gap-1.5 border-t border-white/[0.06] p-2">
+          <NavButton title="Đầu ván (Home)" onClick={() => jumpEdge(false)}><ChevronsLeft size={20} /></NavButton>
+          <NavButton title="Nước trước (←)" onClick={() => step(-1)}><ChevronLeft size={20} /></NavButton>
+          <NavButton title={autoPlay || explanationAuto ? 'Dừng' : 'Tự chạy'} onClick={() => (showExplanation ? setExplanationAuto((v) => !v) : setAutoPlay((v) => !v))}>
+            {(showExplanation ? explanationAuto : autoPlay) ? <Pause size={18} /> : <Play size={18} />}
+          </NavButton>
+          <NavButton title="Nước sau (→)" onClick={() => step(1)}><ChevronRight size={20} /></NavButton>
+          <NavButton title="Cuối ván (End)" onClick={() => jumpEdge(true)}><ChevronsRight size={20} /></NavButton>
+        </div>
+      </aside>
     </div>
   );
 }
 
-function NavBtn({
-  children,
-  onClick,
-  title,
-}: {
-  children: ReactNode;
-  onClick: () => void;
-  title: string;
-}) {
+/* ------------------------------------------------------------------------- */
+
+const QUALITY: Record<string, { label: string; phrase: string; color: string; symbol: string }> = {
+  Book: { label: 'Lý thuyết', phrase: 'là nước đi theo lý thuyết', color: '#a88865', symbol: 'book' },
+  Brilliant: { label: 'Thiên tài', phrase: 'là nước đi thiên tài!', color: '#26c2a3', symbol: '!!' },
+  Great: { label: 'Tuyệt vời', phrase: 'là một nước đi tuyệt vời', color: '#5c8bb0', symbol: '!' },
+  Best: { label: 'Tốt nhất', phrase: 'là nước đi tốt nhất', color: '#81b64c', symbol: 'star' },
+  Excellent: { label: 'Xuất sắc', phrase: 'là nước đi xuất sắc', color: '#81b64c', symbol: 'thumb' },
+  Good: { label: 'Tốt', phrase: 'là nước đi tốt', color: '#77915f', symbol: 'check' },
+  Inaccuracy: { label: 'Thiếu chính xác', phrase: 'là nước thiếu chính xác', color: '#f7c631', symbol: '?!' },
+  Mistake: { label: 'Sai lầm', phrase: 'là một sai lầm', color: '#ffa459', symbol: '?' },
+  Miss: { label: 'Bỏ lỡ', phrase: 'đã bỏ lỡ cơ hội', color: '#ff7769', symbol: 'x' },
+  Blunder: { label: 'Sai lầm nghiêm trọng', phrase: 'là sai lầm nghiêm trọng', color: '#fa412d', symbol: '??' },
+};
+const QUALITY_ORDER = ['Brilliant', 'Great', 'Best', 'Excellent', 'Good', 'Book', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder'];
+/** Shown with an icon in the move list (like Chess.com); the rest stay plain. */
+const LIST_ICON = new Set(['Book', 'Brilliant', 'Great', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder']);
+const LIST_COLOR = new Set(['Brilliant', 'Great', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder']);
+const QUALITY_IS_TOP = new Set(['Book', 'Brilliant', 'Great', 'Best']);
+const EXPLAINABLE = new Set(['Brilliant', 'Great', 'Best', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder']);
+const CAPTURE_ORDER: PieceType[] = ['q', 'r', 'b', 'n', 'p'];
+
+function QualityIcon({ quality, className = '' }: { quality: string; className?: string }) {
+  const meta = QUALITY[quality];
+  if (!meta) return null;
+  const icon = meta.symbol === 'book' ? <BookOpen className="h-[62%] w-[62%]" strokeWidth={2.6} />
+    : meta.symbol === 'star' ? <Star className="h-[62%] w-[62%]" fill="currentColor" strokeWidth={0} />
+    : meta.symbol === 'thumb' ? <ThumbsUp className="h-[58%] w-[58%]" strokeWidth={2.6} />
+    : meta.symbol === 'check' ? <Check className="h-[64%] w-[64%]" strokeWidth={3.4} />
+    : meta.symbol === 'x' ? <X className="h-[64%] w-[64%]" strokeWidth={3.4} />
+    : <span className="font-black leading-none tracking-tighter" style={{ fontSize: '56cqh' }}>{meta.symbol}</span>;
   return (
-    <button
-      title={title}
-      onClick={onClick}
-      className="px-4 py-2 bg-bg-panel-light hover:bg-border-dark text-white font-bold rounded transition-colors cursor-pointer text-sm"
-    >
+    <span className={`inline-flex items-center justify-center rounded-full text-white ${className}`} style={{ background: meta.color, containerType: 'size' }} title={meta.label}>
+      {icon}
+    </span>
+  );
+}
+
+function NavButton({ children, onClick, title }: { children: ReactNode; onClick: () => void; title: string }) {
+  return (
+    <button type="button" title={title} aria-label={title} onClick={onClick}
+      className="flex h-10 items-center justify-center rounded-lg bg-white/[0.06] text-[#ccc] transition hover:bg-white/[0.12] hover:text-white active:scale-95 cursor-pointer">
       {children}
     </button>
   );
+}
+
+/** White's expected score after each ply, drawn like Chess.com's evaluation graph. Click to jump. */
+function EvalGraph({ moves, ply, onSelect }: { moves: MoveData[]; ply: number; onSelect: (ply: number) => void }) {
+  const W = 400, H = 56;
+  const points = useMemo(() => {
+    const values = [50, ...moves.map((m) => {
+      const a = m.analysis;
+      if (!a || a.winChanceAfter == null) return 50;
+      return m.color === 'w' ? a.winChanceAfter : 100 - a.winChanceAfter;
+    })];
+    return values.map((v, i) => [values.length > 1 ? (i / (values.length - 1)) * W : 0, H - (Math.max(0, Math.min(100, v)) / 100) * H] as const);
+  }, [moves]);
+  if (moves.length < 2) return null;
+  const area = `M0,${H} ${points.map(([x, y]) => `L${x.toFixed(1)},${y.toFixed(1)}`).join(' ')} L${W},${H} Z`;
+  const pick = (event: React.MouseEvent<SVGSVGElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    onSelect(Math.round(((event.clientX - rect.left) / rect.width) * moves.length));
+  };
+  return (
+    <div className="border-t border-white/[0.06] px-2 pt-2">
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-14 w-full cursor-pointer rounded bg-[#403d39]" onClick={pick} role="img" aria-label="Biểu đồ đánh giá">
+        <path d={area} fill="#f0f0f0" />
+        <line x1="0" x2={W} y1={H / 2} y2={H / 2} stroke="#888" strokeWidth="0.6" strokeDasharray="3 3" />
+        {moves.map((m, i) => {
+          const q = m.analysis?.moveQuality || '';
+          if (!['Brilliant', 'Great', 'Mistake', 'Miss', 'Blunder'].includes(q)) return null;
+          const [x, y] = points[i + 1];
+          return <circle key={m.id} cx={x} cy={y} r="2.6" fill={QUALITY[q].color} stroke="#262522" strokeWidth="0.8" vectorEffect="non-scaling-stroke" />;
+        })}
+        {ply >= 0 && <line x1={points[ply]?.[0]} x2={points[ply]?.[0]} y1="0" y2={H} stroke="#81b64c" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />}
+      </svg>
+    </div>
+  );
+}
+
+function ReviewSummary({ moves, engine }: { moves: MoveData[]; engine?: string | null }) {
+  const count = (q: string, color: 'w' | 'b') => moves.filter((m) => m.color === color && m.analysis?.moveQuality === q).length;
+  return (
+    <div className="px-3 py-2 text-[13px]">
+      <div className="grid grid-cols-[1fr_44px_28px_44px] items-center gap-y-1">
+        <span className="text-[11px] uppercase tracking-wider text-[#777]">Phân loại</span>
+        <span className="text-center text-[11px] text-[#777]">Trắng</span><span />
+        <span className="text-center text-[11px] text-[#777]">Đen</span>
+        {QUALITY_ORDER.map((q) => (
+          <Fragment key={q}>
+            <span className="py-0.5 font-medium" style={{ color: QUALITY[q].color }}>{QUALITY[q].label}</span>
+            <span className="text-center font-bold text-white">{count(q, 'w')}</span>
+            <QualityIcon quality={q} className="mx-auto h-5 w-5" />
+            <span className="text-center font-bold text-white">{count(q, 'b')}</span>
+          </Fragment>
+        ))}
+      </div>
+      <details className="mt-3 rounded-lg bg-white/[0.03] p-2.5">
+        <summary className="cursor-pointer text-xs font-semibold text-[#bbb]">Cách phân loại nước đi</summary>
+        <div className="mt-2 space-y-1.5">
+          {MOVE_DEFINITIONS.map(([name, text]) => (
+            <p key={name} className="text-[11px] leading-4 text-[#999]"><b className="text-[#ccc]">{name}:</b> {text}</p>
+          ))}
+          <p className="text-[11px] leading-4 text-[#777]">Win% = 1 / (1 + 10^(−Eval/4)). Nhãn được tính từ mức sụt Win% theo Stockfish.</p>
+        </div>
+      </details>
+      <p className="mt-2 text-[11px] text-[#666]">Engine: {engine === 'online' ? 'Lichess Cloud' : 'Stockfish 18'}</p>
+    </div>
+  );
+}
+
+/** PGNs without headers use "?" for the players. */
+function playerName(name: string | null | undefined, color: 'w' | 'b'): string {
+  const clean = (name || '').trim();
+  return clean && clean !== '?' ? clean : color === 'w' ? 'Trắng' : 'Đen';
+}
+
+function playedTo(move: MoveData): string | null {
+  try {
+    const played = new Chess(move.fenBefore).move(move.notation);
+    return played ? played.to : null;
+  } catch {
+    return null;
+  }
+}
+
+function evalWhiteFavoured(move: MoveData): boolean {
+  const a = move.analysis;
+  if (!a) return true;
+  return a.evalType === 'mate' ? a.evalScore > 0 : a.evalScore >= 0;
+}
+
+/** One short sentence like Chess.com's coach. */
+function coachLine(move: MoveData): string {
+  const a = move.analysis;
+  if (!a) return 'Chưa có dữ liệu phân tích.';
+  const lost = Math.max(0, Math.round(((a.winChanceBefore ?? 0) - (a.winChanceAfter ?? 0)) * 10) / 10);
+  switch (a.moveQuality) {
+    case 'Book': return 'Nước đi quen thuộc trong lý thuyết khai cuộc.';
+    case 'Brilliant': return 'Một đòn thí quân chính xác — Stockfish xác nhận đây là nước tốt nhất.';
+    case 'Great': return 'Nước đi duy nhất giữ được thế trận; các lựa chọn khác đều kém hẳn.';
+    case 'Best': return 'Đúng lựa chọn số một của Stockfish.';
+    case 'Excellent': return `Gần như tốt nhất — chỉ mất ${lost}% cơ hội thắng.`;
+    case 'Good': return `Nước đi ổn, mất ${lost}% cơ hội thắng.`;
+    case 'Inaccuracy': return `Có nước tốt hơn: ${a.bestMove}. Mất ${lost}% cơ hội thắng.`;
+    case 'Mistake': return `${a.bestMove} tốt hơn hẳn. Nước này mất ${lost}% cơ hội thắng.`;
+    case 'Miss': return `Bỏ lỡ ${a.bestMove} — một cơ hội lớn để giành lợi thế.`;
+    case 'Blunder': return `Nước này để mất ${lost}% cơ hội thắng. Nên đi ${a.bestMove}.`;
+    default: return cleanClassificationReason(move);
+  }
 }
 
 function formatStoredEval(type?: string | null, score?: number | null): string {
@@ -811,37 +805,6 @@ function getCapturedPieces(moves: MoveData[], ply: number): CapturedState {
   return { byWhite, byBlack, whiteMaterial: score(byWhite), blackMaterial: score(byBlack) };
 }
 
-function CapturedPiecesPanel({ captured }: { captured: CapturedState }) {
-  const difference = captured.whiteMaterial - captured.blackMaterial;
-  const renderPieces = (pieces: PieceType[], color: 'w' | 'b') => {
-    const order: PieceType[] = ['q', 'r', 'b', 'n', 'p'];
-    const groups = order.map((piece) => ({ piece, count: pieces.filter((item) => item === piece).length }))
-      .filter((group) => group.count > 0);
-    return groups.length ? groups.map(({ piece, count }) => (
-      <span key={piece} className="mr-3 inline-flex items-center gap-0.5 text-xl leading-none" title={`${count} ${piece}`}>
-        <span>{PIECE_GLYPHS[color][piece]}</span>
-        {count > 1 && <span className="text-xs font-bold text-gray-400">×{count}</span>}
-      </span>
-    )) : <span className="text-xs text-gray-600">Chưa ăn quân</span>;
-  };
-
-  return (
-    <div className="mt-3 grid gap-2 rounded-xl border border-border-dark bg-bg-dark/55 p-3 text-sm">
-      <div className="flex min-h-8 items-center gap-2">
-        <span className="w-24 shrink-0 font-semibold text-white">Trắng đã ăn</span>
-        <div className="flex flex-1 flex-wrap items-center">{renderPieces(captured.byWhite, 'b')}</div>
-        {difference > 0 && <span className="font-bold text-brand-primary">+{difference}</span>}
-      </div>
-      <div className="flex min-h-8 items-center gap-2 border-t border-border-dark/60 pt-2">
-        <span className="w-24 shrink-0 font-semibold text-gray-300">Đen đã ăn</span>
-        <div className="flex flex-1 flex-wrap items-center">{renderPieces(captured.byBlack, 'w')}</div>
-        {difference < 0 && <span className="font-bold text-sky-300">+{Math.abs(difference)}</span>}
-      </div>
-    </div>
-  );
-}
-
-
 const MOVE_DEFINITIONS = [
   ['📘 Book (Lý thuyết)', 'Nước đi nằm trong thư viện khai cuộc chuẩn.'],
   ['🟢!! Brilliant (Thiên tài)', 'Nước đi THÍ QUÂN được Stockfish kiểm chứng là lựa chọn tốt nhất (Win% không bị giảm) trong thế trận cân bằng/căng thẳng/yếu.'],
@@ -853,61 +816,6 @@ const MOVE_DEFINITIONS = [
   ['🟠?! Mistake (Sai lầm)', 'Sụt giảm từ 10% - 20% Win%. Mất lợi thế rõ rệt hoặc trao thế chủ động cho đối thủ.'],
   ['🔴?? Blunder (Sai lầm nghiêm trọng)', 'Sụt giảm > 20% Win%. Treo quân vô cớ, bỏ sót chiếu hết, hoặc biến chuyển hoàn toàn cục diện.'],
 ] as const;
-
-function MoveDefinitions() {
-  return (
-    <details className="group rounded-xl border border-border-dark bg-bg-panel p-4">
-      <summary className="cursor-pointer list-none text-sm font-bold text-white flex items-center justify-between">
-        <span>📖 Ghi chú cách phân loại nước đi (Chess.com)</span>
-        <span className="text-gray-500 group-open:rotate-180 transition-transform">⌄</span>
-      </summary>
-      <div className="mt-3 grid gap-2">
-        {MOVE_DEFINITIONS.map(([name, description]) => (
-          <div key={name} className="rounded-lg border border-border-dark/70 bg-bg-dark/35 p-2.5">
-            <div className="text-xs font-bold text-white">{name}</div>
-            <p className="mt-1 text-xs leading-5 text-gray-400">{description}</p>
-          </div>
-        ))}
-      </div>
-      <p className="mt-3 text-[11px] leading-5 text-gray-500">
-        Công thức tính Win%: <code className="text-gray-300">Win% = 1 / (1 + 10^(-Eval/4)) * 100%</code>. Các nhãn do ứng dụng tự động phân loại dựa trên sự sụt giảm Win% của Stockfish.
-      </p>
-    </details>
-  );
-}
-
-function MoveCell({
-  move,
-  active,
-  onClick,
-}: {
-  move?: MoveData;
-  active: boolean;
-  onClick: () => void;
-}) {
-  if (!move) return <td className="py-1.5 px-1" />;
-  const meta = qualityMeta(move.analysis?.moveQuality);
-  return (
-    <td className="py-1 px-1">
-      <button
-        type="button"
-        onClick={onClick}
-        className={`w-full text-left px-2 py-1 rounded cursor-pointer transition-colors flex items-center gap-1.5 ${
-          active ? 'bg-brand-primary/25 ring-1 ring-brand-primary/50' : 'hover:bg-border-dark/60'
-        }`}
-      >
-        <span
-          className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-          style={{ background: meta.dot }}
-          title={meta.label}
-        />
-        <span className={`font-medium ${active ? 'text-brand-primary' : 'text-gray-200'}`}>
-          {move.notation}
-        </span>
-      </button>
-    </td>
-  );
-}
 
 function cleanClassificationReason(move: MoveData): string {
   const analysis = move.analysis;

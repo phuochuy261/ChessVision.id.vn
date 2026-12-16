@@ -3,7 +3,7 @@ import { Chess } from 'chess.js';
 import { Chessboard, type Arrow } from 'react-chessboard';
 import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Lightbulb, RotateCcw, Search } from 'lucide-react';
 import { OPENING_GROUPS, OPENINGS, TOTAL_LINES, type Opening } from '../lib/openings';
-import { playMoveSound } from '../lib/sound';
+import { playMoveSound, playSound } from '../lib/sound';
 import { usePageMeta } from '../lib/seo';
 
 const PROGRESS_KEY = 'openingProgress';
@@ -57,7 +57,7 @@ export default function Openings() {
   useEffect(() => {
     if (mode !== 'practice' || finished || myTurn) return;
     replyTimer.current = window.setTimeout(() => {
-      playMoveSound(plies[ply].san);
+      playMoveSound(plies[ply].san, 'opponent');
       setPly((p) => p + 1);
     }, 450);
     return () => { if (replyTimer.current) window.clearTimeout(replyTimer.current); };
@@ -78,9 +78,9 @@ export default function Openings() {
 
   const go = useCallback((target: number) => {
     const next = Math.max(0, Math.min(plies.length, target));
-    if (next === ply + 1) playMoveSound(plies[ply].san);
+    if (next === ply + 1) playMoveSound(plies[ply].san, (ply % 2 === 0 ? 'w' : 'b') === side ? 'self' : 'opponent');
     setPly(next);
-  }, [ply, plies]);
+  }, [ply, plies, side]);
 
   useEffect(() => {
     if (mode !== 'learn') return;
@@ -103,12 +103,13 @@ export default function Openings() {
     let san = '';
     try { san = chess.move({ from: sourceSquare, to: targetSquare, promotion: 'q' }).san; } catch { return false; }
     if (sourceSquare === expected.from && targetSquare === expected.to) {
-      playMoveSound(expected.san);
+      playMoveSound(expected.san, 'self');
       setPly(ply + 1);
       setWrongTries(0);
       setMessage({ tone: 'ok', text: `Đúng: ${expected.san}` });
       return true;
     }
+    playSound('illegal');
     setMistakes((m) => m + 1);
     setWrongTries((t) => t + 1);
     setMessage({ tone: 'bad', text: `${san} không phải nước trong biến này. Thử lại!` });

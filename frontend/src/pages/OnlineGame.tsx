@@ -108,6 +108,8 @@ export default function OnlineGame() {
   const ownSoundAt = useRef<number | null>(null);
   const kingWarning = useKingWarning();
   // The board as it will look after the queued premoves (what the player sees and premoves from).
+  // Turning premove off in Settings drops whatever is queued.
+  useEffect(() => { if (!prefs.premove) setPremoves([]); }, [prefs.premove]);
   const virtualBoard = useMemo(() => applyPremoves(boardFromFen(fen), premoves), [fen, premoves]);
 
   const sendMove = async (from: string, to: string, promotion?: PromotionPiece) => {

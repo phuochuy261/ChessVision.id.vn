@@ -79,6 +79,7 @@ export default function PuzzleSolve() {
       } else if (data.result === 'wrong') {
         failedOnce.current = true;
         report(false);
+        playSound('illegal');
         setStatus('wrong'); setMessage(data.reason || 'Chưa đúng');
       } else {
         window.setTimeout(() => {

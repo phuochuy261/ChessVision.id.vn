@@ -88,14 +88,14 @@ export default function Puzzles() {
         <p className="py-10 text-center text-sm text-[#888]">{tab === 'pending' ? 'Không có câu đố nào chờ duyệt.' : 'Chưa có câu đố.'}</p>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-          {pageItems.map((p) => (
+          {pageItems.map((p, i) => (
             <div key={p.id} className="group rounded-xl border border-white/10 bg-[#202020] p-2 transition hover:border-[#7FA650]/50">
               <button className="block w-full text-left" onClick={() => navigate(`/puzzles/${p.id}`)}>
                 <div className="relative">
                   <MiniBoard fen={p.fen} flipped={p.fen.split(' ')[1] === 'b'} />
                   {solved.has(p.id) && <CheckCircle2 size={22} className="absolute right-1 top-1 rounded-full bg-[#202020] text-[#7FA650]" />}
                 </div>
-                <div className="mt-1.5 truncate text-sm font-semibold">{p.title}</div>
+                <div className="mt-1.5 flex items-baseline gap-1.5 text-sm font-semibold"><span className="shrink-0 text-xs font-bold text-[#7FA650]">#{page * PAGE + i + 1}</span><span className="truncate">{p.title}</span></div>
                 <div className="flex justify-between text-[11px] text-[#888]">
                   <span>{p.fen.split(' ')[1] === 'w' ? 'Trắng đi' : 'Đen đi'}{p.rating ? ` · ${p.rating}` : ''}</span>
                   <span>{p.attempts ? `${Math.round((p.solves / p.attempts) * 100)}% giải được` : 'Mới'}</span>

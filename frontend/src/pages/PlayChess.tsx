@@ -91,6 +91,8 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
   const [premoves, setPremoves] = useState<Premove[]>([]);
   // Vs computer the player is White: while Stockfish (Black) is to move, moves are queued as premoves.
   const premoveMode = mode === 'computer' && !setupMode && !pendingPromotion && boardPrefs.premove && fen.split(' ')[1] === 'b' && !chessRef.current.isGameOver();
+  // Turning premove off in Settings drops whatever is queued.
+  useEffect(() => { if (!boardPrefs.premove) setPremoves([]); }, [boardPrefs.premove]);
   const virtualBoard = useMemo(() => applyPremoves(boardFromFen(fen), premoves), [fen, premoves]);
   const kingWarning = useKingWarning();
   const queuePremove = (from: string, to: string) => {

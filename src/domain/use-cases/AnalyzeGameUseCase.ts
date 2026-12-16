@@ -104,6 +104,8 @@ export class AnalyzeGameUseCase {
       const moves = [...saved.moves].sort((a, b) => a.ply - b.ply);
       const parsedByPly = new Map(parsed.moves.map((m) => [m.ply, m]));
       const gameSan = moves.map((item) => item.notation);
+      // The opening book only applies to games from the normal start position.
+      const standardStart = (moves[0]?.fenBefore || "").startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w");
 
       // The position after move N is the position before move N+1, so each
       // position is searched once (MultiPV 3) and reused: about half the engine
@@ -173,7 +175,7 @@ export class AnalyzeGameUseCase {
           chanceBefore - secondLineWinChance >= 10.0 && chanceBefore > 15.0 && chanceBefore <= 90.0 &&
           secondLineWinChance < 85.0;
 
-        const isBook = isBookMove(gameSan, move.ply) && winPercentLoss <= 2.0;
+        const isBook = standardStart && isBookMove(gameSan, move.ply) && winPercentLoss <= 2.0;
 
         const cpl = isExactBest ? 0 : centipawnLoss(whiteBefore, whiteAfter, color);
         const perMoveAccuracy = moveAccuracy(whiteBefore, whiteAfter, color);
@@ -344,7 +346,8 @@ function isSacrificialMove(
 /**
  * Moves anyone would find, which Chess.com does not call "Great" even when
  * they are the only good move: the only legal move, saving a piece that is
- * under attack, or recapturing on the square just captured on.
+ * under attack, recapturing on the square just captured on, or taking a piece
+ * that is simply free (undefended, or worth more than the capturing piece).
  */
 function isObviousMove(
   fenBefore: string,
@@ -359,7 +362,15 @@ function isObviousMove(
     const from = playedUci.slice(0, 2) as import("chess.js").Square;
     if (isHanging(chess, from, color)) return true;
     const to = playedUci.slice(2, 4);
-    return Boolean(previous?.notation?.includes("x") && previous.uci?.slice(2, 4) === to);
+    if (previous?.notation?.includes("x") && previous.uci?.slice(2, 4) === to) return true;
+    const victim = chess.get(to as import("chess.js").Square);
+    const mover = chess.get(from);
+    if (victim && mover && victim.color !== color) {
+      const opponent = color === "w" ? "b" : "w";
+      const defended = chess.attackers(to as import("chess.js").Square, opponent).length > 0;
+      if (!defended || (MATERIAL_VALUE[victim.type] ?? 0) > (MATERIAL_VALUE[mover.type] ?? 0)) return true;
+    }
+    return false;
   } catch {
     return false;
   }

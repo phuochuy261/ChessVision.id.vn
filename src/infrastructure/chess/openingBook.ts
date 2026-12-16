@@ -1,3 +1,6 @@
+import { Chess } from "chess.js";
+import { BOOK_POSITIONS } from "./bookPositions";
+
 export interface OpeningLine {
   eco: string;
   name: string;
@@ -50,10 +53,18 @@ export function findOpening(sanMoves: string[]): OpeningLine | null {
   ) || null;
 }
 
+/**
+ * A move is "Book" when the position it reaches is a known opening position
+ * (see bookPositions.ts, ~300 theory lines), so transpositions count too.
+ * Only from the standard start position.
+ */
 export function isBookMove(sanMoves: string[], ply: number): boolean {
-  if (ply < 1 || ply > sanMoves.length) return false;
-  const prefix = sanMoves.slice(0, ply).map(cleanSan);
-  return OPENING_BOOK.some((line) =>
-    prefix.length <= line.moves.length && prefix.every((move, index) => line.moves[index] === move)
-  );
+  if (ply < 1 || ply > sanMoves.length || ply > 40) return false;
+  const chess = new Chess();
+  try {
+    for (const san of sanMoves.slice(0, ply)) chess.move(cleanSan(san));
+  } catch {
+    return false;
+  }
+  return BOOK_POSITIONS.has(chess.fen().split(" ").slice(0, 3).join(" "));
 }

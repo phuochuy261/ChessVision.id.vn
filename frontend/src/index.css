@@ -277,3 +277,7 @@ button:not(:disabled):active, [role="button"]:active { transform: scale(.975); }
    repeated warning restarts the animation). */
 @keyframes king-warning-0 { 0%, 100% { box-shadow: inset 0 0 0 0 transparent; background-color: transparent; } 50% { box-shadow: inset 0 0 0 4px #ff3b30; background-color: rgba(235, 50, 40, 0.78); } }
 @keyframes king-warning-1 { 0%, 100% { box-shadow: inset 0 0 0 0 transparent; background-color: transparent; } 50% { box-shadow: inset 0 0 0 4px #ff3b30; background-color: rgba(235, 50, 40, 0.78); } }
+
+/* Move-quality badge on the board (game review): pops in on each new move. */
+@keyframes ui-badge-pop { 0% { transform: scale(0.3); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
+.ui-badge-pop { animation: ui-badge-pop 0.28s cubic-bezier(.2,.9,.3,1.3) both; }

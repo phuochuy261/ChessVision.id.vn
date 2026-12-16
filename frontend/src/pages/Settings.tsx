@@ -77,7 +77,7 @@ export default function SettingsPage() {
             ))}
           </div>
         <label className="flex cursor-pointer items-center justify-between gap-4 p-4">
-          <span><span className="text-sm font-semibold text-white">Premove (đi trước)</span><span className="mt-0.5 block text-xs text-[#888]">Khi chơi online, đặt sẵn nước đi trong lượt đối thủ; nước đi tự thực hiện ngay khi đến lượt bạn. Chuột phải để hủy.</span></span>
+          <span><span className="text-sm font-semibold text-white">Premove (đi trước)</span><span className="mt-0.5 block text-xs text-[#888]">Đặt sẵn nước đi trong lượt đối thủ (chơi online và chơi với máy); nước đi tự thực hiện ngay khi đến lượt bạn. Chuột phải để hủy. Mặc định: bật.</span></span>
           <input type="checkbox" className="h-5 w-5 accent-[#7FA650]" checked={prefs.premove} onChange={(e) => setBoardPrefs({ premove: e.target.checked })}/>
         </label>
         <div className="flex items-center justify-between gap-4 p-4">
