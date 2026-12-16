@@ -5,6 +5,7 @@ import { formatTimeControl, getSocket, request, type TimeControl } from '../../l
 import Navbar from './Navbar'; import Sidebar from './Sidebar'; import Footer from './Footer';
 import MobileTabBar from './MobileTabBar';
 import AnalysisProgressToast from '../ui/AnalysisProgress';
+import RecognitionProgressToast from '../ui/RecognitionProgress';
 import CommandPalette from './CommandPalette';
 import { useF11, useFullscreen } from './Fullscreen';
 import { ActiveGameProvider, useActiveGameStatus } from '../../context/ActiveGameContext';
@@ -68,6 +69,7 @@ function Shell({children}:{children:ReactNode}) {
     </>}
     <ActiveGameNotice/>
     <AnalysisProgressToast/>
+    <RecognitionProgressToast/>
     <CommandPalette/>
     {(invites.length>0||inviteError)&&<div className="fixed bottom-4 right-4 z-[60] w-[min(360px,calc(100vw-2rem))] space-y-2">
       {inviteError&&<div className="flex items-start gap-2 rounded-xl border border-[#D9534F]/40 bg-[#2a1d1d] p-3 text-sm text-[#ef8d89] shadow-xl"><span className="flex-1">{inviteError}</span><button onClick={()=>setInviteError('')}><X size={16}/></button></div>}

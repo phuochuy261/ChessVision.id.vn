@@ -16,6 +16,7 @@ import { endedByMate, playMoveSound, playSound, type MoveSide } from '../lib/sou
 import { useKingWarning } from '../lib/kingWarning';
 import { analyzeInBrowser, preloadBrowserEngine, stopBrowserEngine, type EngineScore } from '../lib/browserEngine';
 import { analyzeGame } from '../lib/gameAnalysis';
+import { predictFenWithProgress, useRecognitionProgress } from '../lib/boardRecognition';
 
 type Mode = 'computer' | 'practice' | 'two-player';
 
@@ -130,6 +131,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
   const [analyzingGame, setAnalyzingGame] = useState(false);
   const [inputFen, setInputFen] = useState('');
   const [predictingFen, setPredictingFen] = useState(false);
+  const recognitionProgress = useRecognitionProgress();
   const [fenMessage, setFenMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const initialFenRef = useRef(chessRef.current.fen());
   const boardPrefs = useBoardPrefs();
@@ -711,10 +713,10 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
       setPredictingFen(true);
       setFenMessage(null);
       try {
-        const res = await api.post('/api/games/predict-fen', { imageBase64: base64Data, orientation: imageOrientation });
-        const predictedFen = res.data?.data?.fen;
+        const data = await predictFenWithProgress(base64Data, imageOrientation);
+        const predictedFen = data.fen;
         if (predictedFen) {
-          const debug = res.data?.data?.debug;
+          const debug = data.debug;
           console.debug('[predict-fen]', debug);
           setInputFen(predictedFen);
           const placement = predictedFen.split(' ')[0];
@@ -752,10 +754,9 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
       setPredictingFen(true);
       setFenMessage(null);
       try {
-        const res = await api.post('/api/games/predict-fen', { imageBase64: base64Data, orientation: imageOrientation });
-        const predictedFen = res.data?.data?.fen;
-        if (!predictedFen) throw new Error('AI không trả về FEN');
-        const debug = res.data?.data?.debug;
+        const data = await predictFenWithProgress(base64Data, imageOrientation);
+        const predictedFen = data.fen;
+        const debug = data.debug;
         const detectedOrientation: 'white' | 'black' = debug?.orientation === 'black' ? 'black' : 'white';
         console.debug('[predict-fen:clipboard]', debug);
         setInputFen(predictedFen);
@@ -922,6 +923,20 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
               <input type="text" value={inputFen} onChange={(e) => setInputFen(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') applyFenString(inputFen); }} placeholder="Hoặc dán chuỗi FEN…" aria-label="Chuỗi FEN" className="h-8 min-w-0 flex-1 rounded-lg border border-white/10 bg-bg-dark px-2 text-xs font-mono text-white placeholder-gray-600 outline-none focus:border-brand-primary/70" />
               <button type="button" onClick={() => applyFenString(inputFen)} className="h-8 rounded-lg border border-white/10 bg-white/[0.06] px-3 text-xs font-bold text-white hover:bg-white/10 cursor-pointer">Áp dụng</button>
             </div>
+            {predictingFen && recognitionProgress && (
+              <div role="status" className="mt-2 rounded-md border border-brand-primary/30 bg-bg-dark/70 px-2.5 py-2">
+                <div className="flex items-baseline justify-between gap-2 text-xs">
+                  <span className="truncate font-semibold text-white">{recognitionProgress.stage}</span>
+                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#aaa]">
+                    {recognitionProgress.percent}%{recognitionProgress.elapsedSec > 0 ? ` · ${recognitionProgress.elapsedSec}s` : ''}
+                  </span>
+                </div>
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
+                  <div className="h-full rounded-full bg-brand-primary transition-[width] duration-300" style={{ width: `${recognitionProgress.percent}%` }} />
+                </div>
+                <p className="mt-1 text-[11px] text-[#888]">{recognitionProgress.hint}</p>
+              </div>
+            )}
             {fenMessage && (
               <div className={`mt-2 flex items-center justify-between rounded-md px-2.5 py-1.5 text-xs font-semibold ${fenMessage.type === 'success' ? 'border border-emerald-500/30 bg-emerald-500/20 text-emerald-300' : 'border border-red-500/30 bg-red-500/20 text-red-300'}`}>
                 <span>{fenMessage.text}</span>

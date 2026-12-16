@@ -9,6 +9,7 @@ import { Button } from '../components/ui/Button';
 import { useEngine, type EngineSource } from '../context/EngineContext';
 import { useActiveGameStatus } from '../context/ActiveGameContext';
 import { analyzeGame } from '../lib/gameAnalysis';
+import { predictFenWithProgress } from '../lib/boardRecognition';
 import { formatTimeControl, type TimeControl } from '../lib/online';
 
 interface OnlineGameData {
@@ -154,10 +155,8 @@ export default function Dashboard() {
     setRecognizing(true); setError('');
     try {
       const imageBase64 = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result || '')); reader.onerror = reject; reader.readAsDataURL(blob); });
-      const response = await api.post('/api/games/predict-fen', { imageBase64, orientation: 'auto' });
-      const predictedFen = response.data?.data?.fen;
-      if (!predictedFen) throw new Error('AI không trả về FEN');
-      sessionStorage.setItem('recognitionFen', predictedFen);
+      const data = await predictFenWithProgress(imageBase64, 'auto');
+      sessionStorage.setItem('recognitionFen', data.fen);
       navigate('/recognition');
     } catch (err) { setError(getErrorMessage(err, 'Không thể nhận diện ảnh bàn cờ')); }
     finally { setRecognizing(false); }
