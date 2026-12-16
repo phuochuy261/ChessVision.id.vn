@@ -15,6 +15,7 @@ import { addPremove, applyPremoves, boardFromFen, MAX_PREMOVES, premoveDestinati
 import { endedByMate, playMoveSound, playSound, type MoveSide } from '../lib/sound';
 import { useKingWarning } from '../lib/kingWarning';
 import { analyzeInBrowser, preloadBrowserEngine, stopBrowserEngine } from '../lib/browserEngine';
+import { analyzeGame } from '../lib/gameAnalysis';
 
 type Mode = 'computer' | 'practice' | 'two-player';
 
@@ -467,7 +468,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
     setAnalyzingGame(true);
     try {
       const pgn = chess.pgn();
-      const res = await api.post('/api/games/analyze', { pgn, engineSource });
+      const res = await analyzeGame(pgn, engineSource);
       const game = res.data.data.game;
       navigate(`/analysis/${game.id}`);
     } catch (err) {

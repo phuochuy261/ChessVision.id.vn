@@ -124,6 +124,15 @@ export default function OnlineLobby() {
     }
   };
 
+  // "Chơi nhanh" buttons elsewhere (dashboard) open the lobby with a time control: seek it once.
+  const quickSeek = (location.state as { quickSeek?: TimeControl } | null)?.quickSeek;
+  useEffect(() => {
+    if (!quickSeek || !connected) return;
+    navigate(location.pathname, { replace: true, state: null });
+    void seek(quickSeek, 'standard');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quickSeek, connected]);
+
   const seekRandom = async () => {
     setError('');
     if (waiting?.kind === 'invite') await request('challenge:cancel');

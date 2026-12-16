@@ -8,6 +8,7 @@ import { playMoveSound, playSound } from '../lib/sound';
 import { usePageMeta } from '../lib/seo';
 import { explainFreeMove, explainMove } from '../lib/moveExplain';
 import { analyzeInBrowser, stopBrowserEngine, type BrowserAnalysis } from '../lib/browserEngine';
+import ResizableBoard from '../components/chess/ResizableBoard';
 
 /** Moves the player tries off the book line: their own variation from a book position. */
 interface FreeLine { fromPly: number; fens: string[]; moves: Move[] }
@@ -46,6 +47,9 @@ export default function Openings() {
   const replyTimer = useRef<number | null>(null);
   const [free, setFree] = useState<FreeLine | null>(null);
   const [freeEval, setFreeEval] = useState<{ fen: string; result: BrowserAnalysis } | null>(null);
+  /** Past the book (line finished, or own variation): show Stockfish's best move as an arrow. */
+  const [engineHint, setEngineHint] = useState(() => localStorage.getItem('openingsEngineHint') !== 'off');
+  useEffect(() => { localStorage.setItem('openingsEngineHint', engineHint ? 'on' : 'off'); }, [engineHint]);
 
   const line = opening.lines[lineIndex];
   const { start, plies } = useMemo(() => expand(line.moves), [line.moves]);
@@ -53,6 +57,8 @@ export default function Openings() {
   const fen = free ? free.fens[free.fens.length - 1] : bookFen;
   const finished = ply >= plies.length;
   const myTurn = !finished && (ply % 2 === 0 ? 'w' : 'b') === side;
+  /** Off the book: the line is over or the player went their own way. Both sides can be moved. */
+  const beyondBook = finished || Boolean(free);
   const lineKey = `${opening.id}:${lineIndex}`;
 
   const reset = useCallback(() => {
@@ -60,17 +66,18 @@ export default function Openings() {
     setPly(0); setMistakes(0); setWrongTries(0); setMessage(null); setSelected(null); setFree(null);
   }, []);
 
-  // Free exploration: Stockfish on this device says what it thinks of the position.
+  // Off the book: Stockfish on this device says what it thinks of the position (and suggests a move).
   useEffect(() => {
-    if (!free || free.moves.length === 0) { setFreeEval(null); return; }
-    const position = free.fens[free.fens.length - 1];
+    const exploring = (free && free.moves.length > 0) || (finished && !free);
+    if (!exploring) { setFreeEval(null); return; }
+    const position = fen;
     if (new Chess(position).isGameOver()) { setFreeEval(null); return; }
     let cancelled = false;
     analyzeInBrowser(position, { depth: 16, movetime: 1200 })
       .then((result) => { if (!cancelled) setFreeEval({ fen: position, result }); })
       .catch(() => undefined);
     return () => { cancelled = true; };
-  }, [free]);
+  }, [free, finished, fen]);
   useEffect(() => () => stopBrowserEngine(), []);
 
   useEffect(() => { reset(); }, [opening.id, lineIndex, side, mode, reset]);
@@ -139,7 +146,7 @@ export default function Openings() {
 
   const onDrop = ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => {
     setSelected(null);
-    if (mode === 'learn' && targetSquare) return learnMove(sourceSquare, targetSquare);
+    if ((mode === 'learn' || beyondBook) && targetSquare) return learnMove(sourceSquare, targetSquare);
     if (mode !== 'practice' || !myTurn || !targetSquare) return false;
     const expected = plies[ply];
     const chess = new Chess(fen);
@@ -161,9 +168,9 @@ export default function Openings() {
 
   // Tap a piece, then tap its destination (phones, or instead of dragging).
   const onSquareClick = ({ square }: { square: string }) => {
-    if (mode === 'practice' && !myTurn) return;
+    if (mode === 'practice' && !myTurn && !beyondBook) return;
     const position = new Chess(fen);
-    const mover = mode === 'learn' ? position.turn() : side;
+    const mover = mode === 'learn' || beyondBook ? position.turn() : side;
     const piece = position.get(square as never);
     if (selected && selected !== square && !(piece && piece.color === mover)) { onDrop({ sourceSquare: selected, targetSquare: square }); return; }
     setSelected(piece && piece.color === mover && selected !== square ? square : null);
@@ -186,13 +193,15 @@ export default function Openings() {
         : forMover > -60 ? 'Nước chơi được, thế cờ vẫn cân bằng.'
           : forMover > -200 ? 'Nước hơi kém, bạn bị thiệt một chút.'
             : 'Nước sai lầm — bạn đang bất lợi rõ.';
-    return `${text} Stockfish gợi ý đáp lại: ${bestMove || '—'}.`;
+    return engineHint ? `${text} Stockfish gợi ý đáp lại: ${bestMove || '—'}.` : text;
   })();
 
   const arrows: Arrow[] = [];
   if (!finished && !free && (mode === 'learn' || (mode === 'practice' && myTurn && wrongTries >= 2))) {
     arrows.push({ startSquare: plies[ply].from, endSquare: plies[ply].to, color: mode === 'learn' ? 'rgba(127,166,80,0.85)' : 'rgba(240,180,60,0.85)' });
   }
+  const engineBest = beyondBook && engineHint && freeEval?.fen === fen ? freeEval.result.bestMoveUci : '';
+  if (engineBest) arrows.push({ startSquare: engineBest.slice(0, 2), endSquare: engineBest.slice(2, 4), color: 'rgba(80,150,235,0.85)' });
   const lastMove = lastFree ?? (ply > 0 ? plies[ply - 1] : null);
   const squareStyles: Record<string, React.CSSProperties> = lastMove
     ? { [lastMove.from]: { backgroundColor: 'rgba(255,214,79,0.38)' }, [lastMove.to]: { backgroundColor: 'rgba(255,214,79,0.5)' } }
@@ -238,21 +247,23 @@ export default function Openings() {
 
       {/* Board */}
       <section className="order-1 lg:order-2">
-        <div className="mx-auto w-full max-w-[min(640px,calc(100vh-9rem))]">
-          <Chessboard options={{
-            id: 'opening-board',
-            position: fen,
-            boardOrientation: side === 'w' ? 'white' : 'black',
-            animationDurationInMs: 200,
-            allowDragging: mode === 'learn' || myTurn,
-            canDragPiece: ({ piece }: { piece: { pieceType: string } }) => piece.pieceType[0] === (mode === 'learn' ? new Chess(fen).turn() : side),
-            onPieceDrop: onDrop,
-            onSquareClick,
-            arrows,
-            squareStyles,
-            ...BOARD_SQUARE_STYLES,
-            boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1', borderRadius: 8, overflow: 'hidden' },
-          }} />
+        <div className="mx-auto w-full">
+          <ResizableBoard storageId="openings" fitParent defaultMax={680} reserveBelow={64} className="mx-auto">
+            <Chessboard options={{
+              id: 'opening-board',
+              position: fen,
+              boardOrientation: side === 'w' ? 'white' : 'black',
+              animationDurationInMs: 200,
+              allowDragging: mode === 'learn' || myTurn || beyondBook,
+              canDragPiece: ({ piece }: { piece: { pieceType: string } }) => piece.pieceType[0] === (mode === 'learn' || beyondBook ? new Chess(fen).turn() : side),
+              onPieceDrop: onDrop,
+              onSquareClick,
+              arrows,
+              squareStyles,
+              ...BOARD_SQUARE_STYLES,
+              boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1', overflow: 'hidden' },
+            }} />
+          </ResizableBoard>
           <div className="mt-3 flex items-center justify-center gap-1.5">
             {mode === 'learn' ? (
               <>
@@ -289,6 +300,7 @@ export default function Openings() {
                 <div className="mb-1 font-semibold text-amber-300">Bạn đang đi biến riêng</div>
                 {lastFree && <p className="text-[#ddd]"><b className="text-white">{lastFree.san}</b>: {explanation}</p>}
                 {freeVerdict ? <p className="mt-1 text-[#bbb]">{freeVerdict}</p> : <p className="mt-1 text-[#888]">Stockfish đang xem thế cờ…</p>}
+                <button onClick={() => setEngineHint((on) => !on)} className="mt-2 flex w-full items-center justify-between rounded-md border border-white/10 bg-bg-panel-light px-2.5 py-1.5 text-[#ddd] hover:bg-bg-raised"><span>Gợi ý Stockfish (mũi tên xanh dương)</span><b className={engineHint ? 'text-brand-primary' : 'text-[#888]'}>{engineHint ? 'Bật' : 'Tắt'}</b></button>
                 <button onClick={() => setFree(null)} className="mt-2 w-full rounded-md bg-brand-primary py-1.5 font-semibold text-[#111] hover:bg-brand-primary-hover">Quay về biến chính</button>
               </>
             ) : ply === 0 ? (
@@ -296,7 +308,11 @@ export default function Openings() {
             ) : (
               <>
                 <p className="text-[#ddd]"><b className="text-white">{Math.ceil(ply / 2)}{ply % 2 ? '.' : '…'} {plies[ply - 1].san}</b> — {explanation}</p>
-                {finished && <p className="mt-1.5 text-[#bbb]"><b className="text-white">Tổng kết:</b> {line.idea}</p>}
+                {finished && <>
+                  <p className="mt-1.5 text-[#bbb]"><b className="text-white">Tổng kết:</b> {line.idea}</p>
+                  <p className="mt-1.5 text-[#888]">Hết biến sách. Bạn cứ đi tiếp cho cả hai bên để thử thế cờ.{engineHint && (freeEval?.fen === fen ? ` Stockfish gợi ý: ${freeEval.result.bestMove || '—'}.` : ' Stockfish đang tính…')}</p>
+                  <button onClick={() => setEngineHint((on) => !on)} className="mt-2 flex w-full items-center justify-between rounded-md border border-white/10 bg-bg-panel-light px-2.5 py-1.5 text-[#ddd] hover:bg-bg-raised"><span>Gợi ý Stockfish (mũi tên xanh dương)</span><b className={engineHint ? 'text-brand-primary' : 'text-[#888]'}>{engineHint ? 'Bật' : 'Tắt'}</b></button>
+                </>}
                 {!finished && mode === 'learn' && <p className="mt-1.5 text-[#888]">Nước tiếp theo theo sách: mũi tên xanh. Bạn cũng có thể tự đi nước khác để thử.</p>}
               </>
             )}

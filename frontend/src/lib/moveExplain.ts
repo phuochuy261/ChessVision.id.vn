@@ -123,7 +123,7 @@ function describe(move: Move, before: Chess, after: Chess, previous: Move | null
     const developing = move.from[1] === home && (move.piece === 'n' || move.piece === 'b');
     const controls = centreControl(after, move.to as Square, move.color);
     if (developing) parts.push(`Phát triển ${piece} lên ${move.to}${controls.length ? `, kiểm soát ${controls.join(', ')}` : ''}.`);
-    else if (move.piece === 'q' && after.history().length < 16) parts.push(`Hậu ra ${move.to}. Đưa hậu ra sớm có thể bị quân nhỏ đối phương đuổi, nên cần có mục đích rõ.`);
+    else if (move.piece === 'q' && after.moveNumber() <= 8) parts.push(`Hậu ra ${move.to}. Đưa hậu ra sớm có thể bị quân nhỏ đối phương đuổi, nên cần có mục đích rõ.`);
     else if (move.piece === 'r') parts.push(rookIdea(after, move));
     else parts.push(`${who} đưa ${piece} sang ${move.to}${controls.length ? `, nhắm vào ${controls.join(', ')}` : ''}.`);
   }

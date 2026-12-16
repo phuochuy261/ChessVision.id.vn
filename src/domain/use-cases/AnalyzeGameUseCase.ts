@@ -36,7 +36,7 @@ export class AnalyzeGameUseCase {
   async execute(
     userId: string | null,
     pgnText: string,
-    options?: { engineSource?: "offline" | "online" }
+    options?: { engineSource?: "offline" | "online"; evaluations?: unknown }
   ): Promise<GameWithMoves> {
     const parsed = parsePgn(pgnText);
     const depth = Math.max(10, parseInt(process.env.STOCKFISH_DEPTH || "14", 10) || 14);
@@ -71,7 +71,11 @@ export class AnalyzeGameUseCase {
       throw new InternalServerError("Không thể lưu ván đấu");
     }
 
-    const engine = options?.engineSource === "online" ? new CloudStockfishEngine() : new OpeningCloudEngine();
+    const fallback = options?.engineSource === "online" ? new CloudStockfishEngine() : new OpeningCloudEngine();
+    // Positions the player's browser already searched are used as they are; only the rest
+    // (and positions where the browser gave nothing usable) touch the server's engine.
+    const precomputed = sanitizeEvaluations(options?.evaluations);
+    const engine = precomputed.size ? new PrecomputedEngine(precomputed, fallback) : fallback;
     const whiteCpls: number[] = [];
     const blackCpls: number[] = [];
     const whiteMoveAccuracies: number[] = [];
@@ -531,5 +535,52 @@ class OpeningCloudEngine {
       this.cloudActive = false;
     }
     return this.local.evaluate(fen, depth, multiPv);
+  }
+}
+
+
+/**
+ * Evaluations searched in the player's browser, keyed by FEN. They only shape that player's
+ * own analysis, so they are checked for shape and size, not trusted for strength.
+ */
+function sanitizeEvaluations(raw: unknown): Map<string, EvaluationResult> {
+  const out = new Map<string, EvaluationResult>();
+  if (!raw || typeof raw !== "object") return out;
+  const uci = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
+  const score = (value: unknown) => {
+    const s = value as { type?: unknown; value?: unknown } | null;
+    if (!s || (s.type !== "cp" && s.type !== "mate") || typeof s.value !== "number" || !Number.isFinite(s.value)) return null;
+    return { type: s.type, value: Math.max(-100000, Math.min(100000, Math.round(s.value))) } as EvaluationResult["score"];
+  };
+  const pv = (value: unknown) => (Array.isArray(value) ? value.filter((m) => typeof m === "string" && uci.test(m)).slice(0, 24) : []);
+  for (const [fen, value] of Object.entries(raw as Record<string, unknown>).slice(0, 1200)) {
+    if (typeof fen !== "string" || fen.length > 100) continue;
+    const v = value as { bestMoveUci?: unknown; depth?: unknown; lines?: unknown } | null;
+    if (!v || !Array.isArray(v.lines) || !v.lines.length) continue;
+    const lines = (v.lines as unknown[]).slice(0, 3).map((line, index) => {
+      const l = line as { score?: unknown; pv?: unknown; depth?: unknown } | null;
+      const s = score(l?.score);
+      const moves = pv(l?.pv);
+      return s && moves.length ? { rank: index + 1, score: s, depth: Number(l?.depth) || 0, pv: moves } : null;
+    }).filter((line): line is NonNullable<typeof line> => Boolean(line));
+    if (!lines.length) continue;
+    const depth = Math.max(1, Math.min(40, Number(v.depth) || lines[0].depth || 1));
+    out.set(fen, { bestMoveUci: lines[0].pv[0], score: lines[0].score, depth, pv: lines[0].pv, lines });
+  }
+  return out;
+}
+
+/** Answers from the browser's results; asks the real engine only for what is missing. */
+class PrecomputedEngine {
+  private started = false;
+  constructor(private known: Map<string, EvaluationResult>, private fallback: { start(): Promise<unknown>; quit(): Promise<unknown>; evaluate(fen: string, depth: number, multiPv?: number): Promise<EvaluationResult> }) {}
+  async start() { /* the fallback engine starts on first use */ }
+  async quit() { if (this.started) await this.fallback.quit(); }
+  async evaluate(fen: string, depth: number, multiPv = 1): Promise<EvaluationResult> {
+    const hit = this.known.get(fen);
+    // The browser searched with MultiPV 2 (one line means there was only one legal move).
+    if (hit && (multiPv <= 2 || hit.lines.length >= multiPv)) return hit;
+    if (!this.started) { this.started = true; await this.fallback.start(); }
+    return this.fallback.evaluate(fen, depth, multiPv);
   }
 }

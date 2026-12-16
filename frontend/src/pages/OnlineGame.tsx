@@ -3,12 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Chess, type Square } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
-import { BarChart3, Flag, Handshake, Loader2, Maximize2, Minimize2, PauseCircle, RefreshCw, RotateCcw, Trophy, X } from 'lucide-react';
+import { BarChart3, Flag, Handshake, Loader2, Maximize2, Minimize2, RefreshCw, RotateCcw, Trophy, X } from 'lucide-react';
 import { FullscreenButton, useFullscreen } from '../components/layout/Fullscreen';
 import ResizableBoard from '../components/chess/ResizableBoard';
 import PromotionPicker from '../components/chess/PromotionPicker';
 import { Button } from '../components/ui/Button';
-import { api, getErrorMessage } from '../lib/api';
+import { getErrorMessage } from '../lib/api';
 import { requiresPromotion, type PendingPromotion, type PromotionPiece } from '../lib/promotion';
 import { canClickWith, canDragWith, premoveLimit, useBoardPrefs } from '../lib/boardPrefs';
 import { addMoveHints, PREMOVE_STYLE, SELECTED_STYLE } from '../lib/moveHints';
@@ -17,6 +17,7 @@ import { endedByMate, playMoveSound, playSound } from '../lib/sound';
 import { useKingWarning } from '../lib/kingWarning';
 import { Chess960Game } from '../lib/chess960';
 import { formatClock, formatTimeControl, request, speedOf, useOnline, type Color, type OnlineSeat, type OnlineState } from '../lib/online';
+import { analyzeGame as runGameAnalysis } from '../lib/gameAnalysis';
 
 
 export default function OnlineGame() {
@@ -192,7 +193,9 @@ export default function OnlineGame() {
       return;
     }
     setPremoves(rest);
-    void sendMove(move.from, move.to, move.promotion).then((sent) => { if (!sent) setPremoves([]); });
+    // A premoved promotion still asks which piece: never queen on the player's behalf.
+    if (move.promotion && myColor) { setPendingPromotion({ from: move.from, to: move.to, color: myColor }); return; }
+    void sendMove(move.from, move.to).then((sent) => { if (!sent) setPremoves([]); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myTurn, state?.fen, state?.status]);
 
@@ -286,7 +289,7 @@ export default function OnlineGame() {
       replay.setHeader('Result', state.result);
       replay.setHeader('TimeControl', `${state.timeControl.initial}+${state.timeControl.increment}`);
       for (const san of state.moves) replay.move(san);
-      const response = await api.post('/api/games/analyze', { pgn: replay.pgn() });
+      const response = await runGameAnalysis(replay.pgn());
       navigate(`/analysis/${response.data.data.game.id}`);
     } catch (err) {
       setError(getErrorMessage(err, 'Không phân tích được ván này'));
@@ -335,13 +338,7 @@ export default function OnlineGame() {
           <ResizableBoard
             storageId="online"
             reserveBelow={56}
-            overlay={paused && !pendingPromotion ? (
-              <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-black/35 backdrop-blur-[1px]">
-                <div className="flex items-center gap-2 rounded-xl bg-black/70 px-4 py-2.5 text-sm font-semibold text-white shadow-xl">
-                  <PauseCircle size={18} className="text-amber-300" />Tạm dừng · {awaySeconds(state.pause!.remainingMs)}s
-                </div>
-              </div>
-            ) : pendingPromotion ? (
+            overlay={pendingPromotion ? (
               <PromotionPicker
                 color={pendingPromotion.color}
                 square={pendingPromotion.to}

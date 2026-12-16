@@ -443,3 +443,10 @@ html[data-skin="light"] [class*="bg-brand-primary"]:not([class*="bg-brand-primar
 
 html[data-theme="light"] { --move-plain: #2c3429; --quality-text: 68%; }
 html[data-theme="dark"] [class*="text-[#666]"], html[data-theme="dark"] [class*="text-[#555]"] { color: #8f8f8f; }
+
+/* Native dropdown lists: the popup is drawn by the OS, so give options their own colors
+   (otherwise light text inherited from the page lands on a white list in some themes). */
+html:not([data-theme="light"]) { color-scheme: dark; }
+select option, select optgroup { background-color: var(--color-bg-panel); color: #f1f1f1; }
+html[data-skin^="glass"] select option, html[data-skin^="glass"] select optgroup { background-color: #15172a; color: #f1f1f1; }
+html[data-theme="light"] select option, html[data-theme="light"] select optgroup { background-color: #ffffff; color: #20251f; }

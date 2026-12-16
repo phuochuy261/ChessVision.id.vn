@@ -8,6 +8,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
  * board the same physical size on screen while the rest of the page zooms.
  * A size chosen by dragging is remembered per board (localStorage).
  * Double-click the handle (or press Home) to go back to the automatic size.
+ * Fullscreen keeps its own size: making the board huge in fullscreen does not
+ * change the normal view, and the other way round.
+ * The mouse wheel does nothing over the board (no accidental page scroll mid-move),
+ * and on wide screens the board stays in view while the side panel scrolls.
  *
  * The automatic size (like Lichess) fills the window height from where the board
  * starts down to the bottom of the viewport, minus `reserveBelow` for whatever
@@ -16,6 +20,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 
 const MIN_CSS = 200;
 const STEP_CSS = 16;
+
+const isFullscreen = () => typeof document !== 'undefined' && Boolean(document.fullscreenElement);
+const NAVBAR_PX = 56;
 
 const dpr = () => (typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1);
 
@@ -41,6 +48,8 @@ interface ResizableBoardProps {
   className?: string;
   /** Rendered over the board, outside the scaled area (e.g. promotion picker). */
   overlay?: ReactNode;
+  /** Size against the parent element (a grid column) instead of the whole page content. */
+  fitParent?: boolean;
 }
 
 export default function ResizableBoard({
@@ -51,10 +60,29 @@ export default function ResizableBoard({
   reserveBelow = 16,
   className = '',
   overlay,
+  fitParent = false,
 }: ResizableBoardProps) {
-  const storageKey = `board-size:${storageId}`;
+  const [fullscreen, setFullscreen] = useState(isFullscreen);
+  const storageKey = `board-size:${storageId}${fullscreen ? ':fullscreen' : ''}`;
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [userDevicePx, setUserDevicePx] = useState<number | null>(() => readStored(storageKey));
+
+  // Entering or leaving fullscreen switches to that mode's own remembered size.
+  useEffect(() => {
+    const onChange = () => setFullscreen(isFullscreen());
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  useEffect(() => { setUserDevicePx(readStored(storageKey)); }, [storageKey]);
+
+  // Wheel over the board never scrolls the page.
+  useEffect(() => {
+    const el = wrapperRef.current;
+    if (!el) return;
+    const stop = (event: WheelEvent) => { if (!event.ctrlKey) event.preventDefault(); };
+    el.addEventListener('wheel', stop, { passive: false });
+    return () => el.removeEventListener('wheel', stop);
+  }, []);
   const [autoDevicePx, setAutoDevicePx] = useState<number | null>(null);
   const [ratio, setRatio] = useState(dpr);
   const drag = useRef<{ startX: number; startY: number; startCss: number } | null>(null);
@@ -62,17 +90,17 @@ export default function ResizableBoard({
 
   /** Width of the page's content area (closest <main>), so the board never overflows it. */
   const availableWidth = useCallback(() => {
-    const main = wrapperRef.current?.closest('main');
+    const main = fitParent ? wrapperRef.current?.parentElement : wrapperRef.current?.closest('main');
     if (!main) return window.innerWidth - 32;
     const style = getComputedStyle(main);
     return main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-  }, []);
+  }, [fitParent]);
 
   const maxCss = useCallback(() => {
     const width = availableWidth() - reserveWidth;
-    const height = window.innerHeight - 64 - 16;
+    const height = window.innerHeight - (fullscreen ? 0 : NAVBAR_PX) - 16;
     return Math.max(MIN_CSS, Math.min(width, Math.max(height, 480)));
-  }, [availableWidth, reserveWidth]);
+  }, [availableWidth, reserveWidth, fullscreen]);
 
   const computeAuto = useCallback(() => {
     const rect = wrapperRef.current?.getBoundingClientRect();
@@ -81,7 +109,7 @@ export default function ResizableBoard({
     const fitHeight = window.innerHeight - top - reserveBelow - 12;
     const css = Math.min(defaultMax, availableWidth() - reserveWidth, Math.max(fitHeight, 320));
     return Math.max(MIN_CSS, Math.floor(css)) * dpr();
-  }, [availableWidth, defaultMax, reserveWidth, reserveBelow]);
+  }, [availableWidth, defaultMax, reserveWidth, reserveBelow, fullscreen]);
 
   useLayoutEffect(() => {
     setAutoDevicePx(computeAuto());
@@ -142,7 +170,7 @@ export default function ResizableBoard({
   return (
     <div
       ref={wrapperRef}
-      className={`relative shrink-0 select-none ${dragging ? 'cursor-nwse-resize' : ''} ${className}`}
+      className={`relative shrink-0 select-none lg:sticky lg:top-[68px] lg:self-start ${dragging ? 'cursor-nwse-resize' : ''} ${className}`}
       style={{ width: cssSize, height: cssSize }}
       data-board-size={cssSize}
     >

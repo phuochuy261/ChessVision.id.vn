@@ -1,16 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { BarChart3, Bot, Brain, ChevronRight, Clipboard, Clock3, Cloud, Cpu, FileText, Flag, Globe, Image, LogIn, RefreshCw, ScanLine, Swords, Trash2, Trophy, Upload, Users } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight, Clipboard, Clock3, FileText, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { MiniBoard } from '../lib/puzzles';
-import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { api, getErrorMessage, type GameData } from '../lib/api';
+import { getErrorMessage, api, type GameData } from '../lib/api';
 import { detectOpening } from '../lib/chessAnalysis';
-import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { useEngine, type EngineSource } from '../context/EngineContext';
 import { useActiveGameStatus } from '../context/ActiveGameContext';
-import LiveStats from '../components/ui/LiveStats';
+import { analyzeGame } from '../lib/gameAnalysis';
+import { formatTimeControl, type TimeControl } from '../lib/online';
 
 interface OnlineGameData {
   id: string;
@@ -25,11 +24,15 @@ interface OnlineGameData {
   moveCount: number;
   createdAt: string;
 }
+interface RecognizedPositionData { id: string; fen: string; createdAt: string }
 
-/** Shown instead of a history list while using the app as a guest. */
-function GuestHistoryNotice({ text }: { text: string }) {
-  return <div className="flex flex-col items-center gap-3 p-8 text-center"><LogIn className="text-[#555]"/><div className="text-sm font-semibold text-white">Đăng nhập để lưu lịch sử</div><p className="max-w-sm text-xs text-[#777]">{text}</p><Link to="/login" className="rounded-lg bg-brand-primary px-4 py-2 text-xs font-bold text-[#151515] hover:bg-brand-primary-hover">Đăng nhập / Đăng ký</Link></div>;
-}
+const panel = 'rounded-lg border border-white/[0.07] bg-bg-card';
+
+const QUICK: { label: string; items: TimeControl[] }[] = [
+  { label: 'Bullet', items: [{ initial: 60, increment: 0 }, { initial: 120, increment: 1 }] },
+  { label: 'Blitz', items: [{ initial: 180, increment: 0 }, { initial: 180, increment: 2 }, { initial: 300, increment: 0 }] },
+  { label: 'Rapid', items: [{ initial: 600, increment: 0 }, { initial: 900, increment: 10 }] },
+];
 
 function greeting() {
   const h = new Date().getHours();
@@ -37,120 +40,353 @@ function greeting() {
 }
 /** Vietnamese names put the given name last: "Nguyễn Bá Phước Huy" → "Huy". */
 const firstName = (name: string) => name.trim().split(/\s+/).pop() ?? name;
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
 
-interface RecognizedPositionData {
-  id: string;
-  fen: string;
-  createdAt: string;
+function SectionHead({ title, note, action }: { title: string; note?: string; action?: React.ReactNode }) {
+  return (
+    <div className="mb-2.5 flex items-end justify-between gap-3">
+      <div>
+        <h2 className="text-[15px] font-semibold text-white">{title}</h2>
+        {note && <p className="text-xs text-[#7d7d7d]">{note}</p>}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function Empty({ children }: { children: React.ReactNode }) {
+  return <div className="px-4 py-8 text-center text-sm text-[#7d7d7d]">{children}</div>;
+}
+
+function GuestNote({ text }: { text: string }) {
+  return <Empty>{text} <Link to="/login" className="font-semibold text-brand-primary hover:underline">Đăng nhập</Link></Empty>;
 }
 
 export default function Dashboard() {
-  const navigate = useNavigate(); const fileInputRef = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const { isGuest, user } = useAuth();
   const { aiLocked } = useActiveGameStatus();
   const LOCKED = 'Bạn đang có trận online dở: phân tích và nhận diện bàn cờ tạm khóa tới khi trận kết thúc.';
-  const [onlineGames,setOnlineGames]=useState<OnlineGameData[]>([]); const [onlineLoading,setOnlineLoading]=useState(true); const [analyzingOnlineId,setAnalyzingOnlineId]=useState<string|null>(null);
-  const [games,setGames]=useState<GameData[]>([]); const [loading,setLoading]=useState(true);
-  const [pgnText,setPgnText]=useState(''); const [fileName,setFileName]=useState(''); const [analyzing,setAnalyzing]=useState(false);
-  const [error,setError]=useState(''); const [success,setSuccess]=useState(''); const [deletingId,setDeletingId]=useState<string|null>(null);
-  const [recognizing,setRecognizing]=useState(false); const imageInputRef=useRef<HTMLInputElement>(null);
-  const [recognizedPositions,setRecognizedPositions]=useState<RecognizedPositionData[]>([]);
-  const [recognitionHistoryLoading,setRecognitionHistoryLoading]=useState(true);
-  const {engineSource,setEngineSource}=useEngine(); const [engineMessage,setEngineMessage]=useState('');
-  const chooseEngine=(source:EngineSource)=>{if(source===engineSource)return;setEngineSource(source);setEngineMessage(source==='offline'?'Đã chuyển sang Stockfish 18 (chạy bằng CPU)':'Đã kết nối Cloud Evaluation');window.setTimeout(()=>setEngineMessage(''),2600)};
-  const loadGames=useCallback(async()=>{if(isGuest){setGames([]);setLoading(false);return}setLoading(true);setError('');try{const res=await api.get('/api/games',{params:{limit:50}});setGames(res.data.data.games as GameData[])}catch(err){setError(getErrorMessage(err,'Không tải được lịch sử ván đấu'))}finally{setLoading(false)}},[isGuest]);
-  const loadRecognizedPositions=useCallback(async()=>{if(isGuest){setRecognizedPositions([]);setRecognitionHistoryLoading(false);return}setRecognitionHistoryLoading(true);try{const res=await api.get('/api/games/recognized-positions/recent');setRecognizedPositions(res.data.data.positions as RecognizedPositionData[])}catch(err){setError(getErrorMessage(err,'Không tải được những thế cờ gần đây'))}finally{setRecognitionHistoryLoading(false)}},[isGuest]);
-  const loadOnlineGames=useCallback(async()=>{if(isGuest){setOnlineGames([]);setOnlineLoading(false);return}setOnlineLoading(true);try{const res=await api.get('/api/games/online/recent');setOnlineGames(res.data.data.games as OnlineGameData[])}catch(err){setError(getErrorMessage(err,'Không tải được ván online'))}finally{setOnlineLoading(false)}},[isGuest]);
-  useEffect(()=>{void loadOnlineGames()},[loadOnlineGames]);
-  const analyzeOnlineGame=async(game:OnlineGameData)=>{if(aiLocked){setError(LOCKED);return}setAnalyzingOnlineId(game.id);setError('');try{const res=await api.post('/api/games/analyze',{pgn:game.pgn,engineSource});navigate(`/analysis/${res.data.data.game.id}`)}catch(err){setError(getErrorMessage(err,'Phân tích thất bại'))}finally{setAnalyzingOnlineId(null)}};
-  useEffect(()=>{void loadGames()},[loadGames]);
-  useEffect(()=>{void loadRecognizedPositions()},[loadRecognizedPositions]);
-  const openRecognizedPosition=(fen:string)=>{sessionStorage.setItem('recognitionFen',fen);navigate('/recognition')};
-  const deleteRecognizedPosition=async(event:React.MouseEvent,id:string)=>{event.stopPropagation();try{await api.delete(`/api/games/recognized-positions/${id}`);setRecognizedPositions(items=>items.filter(item=>item.id!==id))}catch(err){setError(getErrorMessage(err,'Không xóa được thế cờ'))}};
-  const onPickFile=async(file:File|null)=>{if(!file)return;setFileName(file.name);setSuccess('');setError('');try{setPgnText(await file.text())}catch{setError('Không đọc được tệp PGN')}};
-  const handleAnalyze=async()=>{if(aiLocked){setError(LOCKED);return}if(!pgnText.trim()){setError('Vui lòng tải tệp PGN hoặc dán nội dung PGN');return}setAnalyzing(true);setError('');setSuccess('');try{const res=await api.post('/api/games/analyze',{pgn:pgnText,engineSource});const game=res.data.data.game as GameData;setSuccess('Phân tích hoàn tất!');setPgnText('');setFileName('');await loadGames();navigate(`/analysis/${game.id}`)}catch(err){setError(getErrorMessage(err,'Phân tích thất bại'))}finally{setAnalyzing(false)}};
-  const handleDelete=async(e:React.MouseEvent,id:string)=>{e.stopPropagation();if(!confirm('Xóa ván đấu này?'))return;setDeletingId(id);try{await api.delete(`/api/games/${id}`);setGames(prev=>prev.filter(g=>g.id!==id))}catch(err){setError(getErrorMessage(err,'Xóa ván đấu thất bại'))}finally{setDeletingId(null)}};
-  const recognizeImage=async(blob:Blob)=>{if(aiLocked){setError(LOCKED);return}if(!blob.type.startsWith('image/')){setError('Vui lòng chọn một tệp ảnh hợp lệ');return}setRecognizing(true);setError('');try{const imageBase64=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=reject;reader.readAsDataURL(blob)});const response=await api.post('/api/games/predict-fen',{imageBase64,orientation:'auto'});const predictedFen=response.data?.data?.fen;if(!predictedFen)throw new Error('AI không trả về FEN');sessionStorage.setItem('recognitionFen',predictedFen);navigate('/recognition')}catch(err){setError(getErrorMessage(err,'Không thể nhận diện ảnh bàn cờ'))}finally{setRecognizing(false)}};
-  const pasteBoardImage=async()=>{try{const items=await navigator.clipboard.read();for(const item of items){const type=item.types.find(value=>value.startsWith('image/'));if(type){await recognizeImage(await item.getType(type));return}}setError('Clipboard không có ảnh')}catch(err){setError(getErrorMessage(err,'Trình duyệt chưa cho phép đọc ảnh clipboard'))}};
+  const [onlineGames, setOnlineGames] = useState<OnlineGameData[]>([]);
+  const [onlineLoading, setOnlineLoading] = useState(true);
+  const [analyzingOnlineId, setAnalyzingOnlineId] = useState<string | null>(null);
+  const [games, setGames] = useState<GameData[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [pgnText, setPgnText] = useState('');
+  const [fileName, setFileName] = useState('');
+  const [analyzing, setAnalyzing] = useState(false);
+  const [error, setError] = useState('');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [recognizing, setRecognizing] = useState(false);
+  const [recognizedPositions, setRecognizedPositions] = useState<RecognizedPositionData[]>([]);
+  const [recognitionLoading, setRecognitionLoading] = useState(true);
+  const { engineSource, setEngineSource } = useEngine();
 
-  const statistics=useMemo(()=>{
-    const openingCounts=new Map<string,number>();games.forEach(game=>{const opening=detectOpening(game.moves||[]);if(!opening.startsWith('Ngoài thư viện'))openingCounts.set(opening,(openingCounts.get(opening)||0)+1)});const favorite=[...openingCounts.entries()].sort((a,b)=>b[1]-a[1])[0];const total=games.length;return {games:total,favorite:favorite?.[0]||'Chưa đủ dữ liệu',favoriteCount:favorite?.[1]||0,};
-  },[games]);
+  const loadGames = useCallback(async () => {
+    if (isGuest) { setGames([]); setLoading(false); return; }
+    setLoading(true);
+    try { const res = await api.get('/api/games', { params: { limit: 50 } }); setGames(res.data.data.games as GameData[]); }
+    catch (err) { setError(getErrorMessage(err, 'Không tải được lịch sử ván đấu')); }
+    finally { setLoading(false); }
+  }, [isGuest]);
+  const loadRecognized = useCallback(async () => {
+    if (isGuest) { setRecognizedPositions([]); setRecognitionLoading(false); return; }
+    setRecognitionLoading(true);
+    try { const res = await api.get('/api/games/recognized-positions/recent'); setRecognizedPositions(res.data.data.positions as RecognizedPositionData[]); }
+    catch (err) { setError(getErrorMessage(err, 'Không tải được những thế cờ gần đây')); }
+    finally { setRecognitionLoading(false); }
+  }, [isGuest]);
+  const loadOnline = useCallback(async () => {
+    if (isGuest) { setOnlineGames([]); setOnlineLoading(false); return; }
+    setOnlineLoading(true);
+    try { const res = await api.get('/api/games/online/recent'); setOnlineGames(res.data.data.games as OnlineGameData[]); }
+    catch (err) { setError(getErrorMessage(err, 'Không tải được ván online')); }
+    finally { setOnlineLoading(false); }
+  }, [isGuest]);
+  useEffect(() => { void loadOnline(); }, [loadOnline]);
+  useEffect(() => { void loadGames(); }, [loadGames]);
+  useEffect(() => { void loadRecognized(); }, [loadRecognized]);
 
-  const quickActions=[
-    {title:'Chơi online',description:'Ghép trận thời gian thực với người khác',icon:Globe,to:'/online'},
-    {title:'Chơi với máy',description:'Thi đấu trực tiếp với Stockfish',icon:Bot,to:'/play/computer'},
-    {title:'Tự luyện',description:'Thử biến và nhận gợi ý nước đi',icon:Brain,to:'/play/practice'},
-    {title:'Chơi Offline',description:'Hai người trên cùng thiết bị',icon:Users,to:'/play/two-player'},
-    {title:'Nhận diện bàn cờ',description:'Nhập vị trí từ ảnh hoặc FEN',icon:ScanLine,to:'/recognition'},
-  ];
-  const online=useMemo(()=>{let win=0,draw=0,loss=0;onlineGames.forEach(game=>{if(game.result==='1/2-1/2'){draw++;return}const mine=game.whiteUserId===user?.id?'1-0':'0-1';if(game.result===mine)win++;else if(game.result==='1-0'||game.result==='0-1')loss++});const total=win+draw+loss;return {win,draw,loss,total,rate:total?Math.round((win+draw/2)/total*100):0}},[onlineGames,user?.id]);
-  const statCards:{label:string;value:string;icon:typeof Swords;suffix:string;hint?:string}[]=[
-    {label:'Ván online gần đây',value:online.total?`${online.win} · ${online.draw} · ${online.loss}`:'0',icon:Globe,suffix:'',hint:online.total?'Thắng · Hòa · Thua':'Chưa chơi ván nào'},
-    {label:'Hiệu suất online',value:online.total?String(online.rate):'—',icon:Trophy,suffix:online.total?'%':'',hint:online.total?`Trên ${online.total} ván gần nhất`:'Chơi vài ván để xem'},
-    {label:'Ván đã phân tích',value:String(statistics.games),icon:BarChart3,suffix:'',hint:statistics.games?'Mở lại ở mục bên dưới':'Dán PGN để bắt đầu'},
-    {label:'Khai cuộc chơi nhiều nhất',value:statistics.favorite,icon:Flag,suffix:'',hint:statistics.favoriteCount?`${statistics.favoriteCount} ván`:'Từ các ván đã phân tích'},
-  ];
+  const analyzeOnlineGame = async (game: OnlineGameData) => {
+    if (aiLocked) { setError(LOCKED); return; }
+    setAnalyzingOnlineId(game.id); setError('');
+    try { const res = await analyzeGame(game.pgn, engineSource); navigate(`/analysis/${res.data.data.game.id}`); }
+    catch (err) { setError(getErrorMessage(err, 'Phân tích thất bại')); }
+    finally { setAnalyzingOnlineId(null); }
+  };
+  const handleAnalyze = async () => {
+    if (aiLocked) { setError(LOCKED); return; }
+    if (!pgnText.trim()) { setError('Vui lòng tải tệp PGN hoặc dán nội dung PGN'); return; }
+    setAnalyzing(true); setError('');
+    try {
+      const res = await analyzeGame(pgnText, engineSource);
+      const game = res.data.data.game as GameData;
+      setPgnText(''); setFileName('');
+      await loadGames();
+      navigate(`/analysis/${game.id}`);
+    } catch (err) { setError(getErrorMessage(err, 'Phân tích thất bại')); }
+    finally { setAnalyzing(false); }
+  };
+  const onPickFile = async (file: File | null) => {
+    if (!file) return;
+    setFileName(file.name); setError('');
+    try { setPgnText(await file.text()); } catch { setError('Không đọc được tệp PGN'); }
+  };
+  const handleDelete = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    if (!confirm('Xóa ván đấu này?')) return;
+    setDeletingId(id);
+    try { await api.delete(`/api/games/${id}`); setGames((prev) => prev.filter((g) => g.id !== id)); }
+    catch (err) { setError(getErrorMessage(err, 'Xóa ván đấu thất bại')); }
+    finally { setDeletingId(null); }
+  };
+  const openRecognized = (fen: string) => { sessionStorage.setItem('recognitionFen', fen); navigate('/recognition'); };
+  const deleteRecognized = async (event: React.MouseEvent, id: string) => {
+    event.stopPropagation();
+    try { await api.delete(`/api/games/recognized-positions/${id}`); setRecognizedPositions((items) => items.filter((item) => item.id !== id)); }
+    catch (err) { setError(getErrorMessage(err, 'Không xóa được thế cờ')); }
+  };
+  const recognizeImage = async (blob: Blob) => {
+    if (aiLocked) { setError(LOCKED); return; }
+    if (!blob.type.startsWith('image/')) { setError('Vui lòng chọn một tệp ảnh hợp lệ'); return; }
+    setRecognizing(true); setError('');
+    try {
+      const imageBase64 = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result || '')); reader.onerror = reject; reader.readAsDataURL(blob); });
+      const response = await api.post('/api/games/predict-fen', { imageBase64, orientation: 'auto' });
+      const predictedFen = response.data?.data?.fen;
+      if (!predictedFen) throw new Error('AI không trả về FEN');
+      sessionStorage.setItem('recognitionFen', predictedFen);
+      navigate('/recognition');
+    } catch (err) { setError(getErrorMessage(err, 'Không thể nhận diện ảnh bàn cờ')); }
+    finally { setRecognizing(false); }
+  };
+  const pasteBoardImage = async () => {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) { const type = item.types.find((v) => v.startsWith('image/')); if (type) { await recognizeImage(await item.getType(type)); return; } }
+      setError('Clipboard không có ảnh');
+    } catch (err) { setError(getErrorMessage(err, 'Trình duyệt chưa cho phép đọc ảnh clipboard')); }
+  };
 
-  return <div className="ui-fade-in space-y-8">
-    {isGuest&&<div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-400/25 bg-amber-400/[0.07] px-5 py-4 sm:flex-row sm:items-center"><div><div className="text-sm font-semibold text-amber-100">Bạn đang dùng chế độ khách</div><p className="mt-0.5 text-xs text-[#aaa]">Mọi tính năng đều dùng được, nhưng lịch sử phân tích, thế cờ nhận diện và ván online sẽ không được lưu.</p></div><Link to="/register" className="shrink-0 rounded-lg bg-brand-primary px-4 py-2 text-center text-xs font-bold text-[#151515] hover:bg-brand-primary-hover">Tạo tài khoản miễn phí</Link></div>}
-    <section className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
-      <div>
-        <div className="mb-1 text-xs font-semibold uppercase tracking-[.16em] text-brand-primary">{greeting()}</div>
-        <h1 className="text-2xl font-bold tracking-tight text-white">{user?.name ? `Chào ${firstName(user.name)}` : 'Chào bạn'} 👋</h1>
-        <p className="mt-1 text-sm text-[#888]">Hôm nay bạn muốn chơi, luyện tập hay phân tích ván nào?</p>
-        <LiveStats className="mt-3" />
+  const favorite = useMemo(() => {
+    const counts = new Map<string, number>();
+    games.forEach((g) => { const o = detectOpening(g.moves || []); if (!o.startsWith('Ngoài thư viện')) counts.set(o, (counts.get(o) || 0) + 1); });
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0] ?? null;
+  }, [games]);
+  const record = useMemo(() => {
+    let win = 0, draw = 0, loss = 0;
+    onlineGames.forEach((g) => {
+      if (g.result === '1/2-1/2') { draw++; return; }
+      const mine = g.whiteUserId === user?.id ? '1-0' : '0-1';
+      if (g.result === mine) win++; else if (g.result === '1-0' || g.result === '0-1') loss++;
+    });
+    const total = win + draw + loss;
+    return { win, draw, loss, total, rate: total ? Math.round(((win + draw / 2) / total) * 100) : 0 };
+  }, [onlineGames, user?.id]);
+
+  const chooseEngine = (source: EngineSource) => setEngineSource(source);
+  const today = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' });
+
+  return (
+    <div className="ui-fade-in mx-auto max-w-[1180px] space-y-6">
+      {isGuest && (
+        <div className="flex flex-col justify-between gap-2 border-l-2 border-amber-400/70 bg-amber-400/[0.06] px-4 py-3 sm:flex-row sm:items-center">
+          <p className="text-sm text-[#d8d0b8]">Bạn đang chơi với tư cách khách. Mọi tính năng đều dùng được, chỉ là lịch sử sẽ không được lưu.</p>
+          <Link to="/register" className="shrink-0 text-sm font-semibold text-amber-200 hover:underline">Tạo tài khoản →</Link>
+        </div>
+      )}
+
+      <header className="flex flex-col justify-between gap-3 border-b border-white/[0.06] pb-5 sm:flex-row sm:items-end">
+        <div>
+          <p className="text-xs capitalize text-[#7d7d7d]">{today}</p>
+          <h1 className="mt-0.5 text-[26px] font-semibold tracking-tight text-white">{greeting()}{user?.name ? `, ${firstName(user.name)}` : ''}</h1>
+        </div>
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-[#7d7d7d]">Engine</span>
+          <div role="radiogroup" aria-label="Engine phân tích" className="inline-flex rounded-md border border-white/[0.08] p-0.5">
+            {([['offline', 'Stockfish 18', 'Chạy trên CPU máy bạn'], ['online', 'Cloud', 'Máy chủ tính giúp, nhẹ máy']] as const).map(([source, label, hint]) => (
+              <button key={source} type="button" role="radio" aria-checked={engineSource === source} title={hint} onClick={() => chooseEngine(source)}
+                className={`rounded px-2.5 py-1 font-semibold transition ${engineSource === source ? 'bg-white/[0.09] text-white' : 'text-[#888] hover:text-white'}`}>{label}</button>
+            ))}
+          </div>
+        </div>
+      </header>
+
+      {error && <div role="alert" className="rounded-md border border-[#D9534F]/30 bg-[#D9534F]/10 px-3 py-2 text-sm text-[#ef8d89]">{error}</div>}
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <section className={`${panel} p-4 sm:p-5`}>
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-[15px] font-semibold text-white">Ghép trận nhanh</h2>
+            <Link to="/online" className="text-xs text-[#9a9a9a] hover:text-white">Thể thức khác, mời bạn →</Link>
+          </div>
+          <div className="mt-3 space-y-2.5">
+            {QUICK.map((row) => (
+              <div key={row.label} className="flex items-center gap-2">
+                <span className="w-14 shrink-0 text-xs text-[#7d7d7d]">{row.label}</span>
+                <div className="flex flex-1 flex-wrap gap-1.5">
+                  {row.items.map((tc) => (
+                    <button key={`${tc.initial}+${tc.increment}`} type="button" onClick={() => navigate('/online', { state: { quickSeek: tc } })}
+                      className="min-w-[72px] flex-1 rounded-md border border-white/[0.08] bg-white/[0.03] px-3 py-2 font-mono text-sm font-semibold tabular-nums text-white transition hover:border-brand-primary/60 hover:bg-brand-primary/10 sm:flex-none">
+                      {formatTimeControl(tc)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-white/[0.06] pt-3 text-sm">
+            <Link to="/play/computer" className="text-[#cfcfcf] hover:text-white">Đấu với máy</Link>
+            <Link to="/play/practice" className="text-[#cfcfcf] hover:text-white">Tự luyện</Link>
+            <Link to="/play/two-player" className="text-[#cfcfcf] hover:text-white">2 người cùng máy</Link>
+            <Link to="/tournaments" className="text-[#cfcfcf] hover:text-white">Đấu giải</Link>
+            <Link to="/friends" className="text-[#cfcfcf] hover:text-white">Mời bạn bè</Link>
+          </div>
+        </section>
+
+        <section className={`${panel} p-4 sm:p-5`}>
+          <h2 className="text-[15px] font-semibold text-white">Phong độ</h2>
+          {record.total ? (
+            <>
+              <div className="mt-3 flex items-baseline gap-2">
+                <span className="text-3xl font-semibold tabular-nums text-white">{record.rate}%</span>
+                <span className="text-xs text-[#7d7d7d]">điểm trên {record.total} ván online gần nhất</span>
+              </div>
+              <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-white/[0.06]" aria-hidden>
+                <span className="bg-brand-primary" style={{ width: `${(record.win / record.total) * 100}%` }} />
+                <span className="bg-[#8a8a8a]" style={{ width: `${(record.draw / record.total) * 100}%` }} />
+                <span className="bg-[#c25450]" style={{ width: `${(record.loss / record.total) * 100}%` }} />
+              </div>
+              <div className="mt-1.5 flex gap-4 text-xs tabular-nums text-[#9a9a9a]"><span>{record.win} thắng</span><span>{record.draw} hòa</span><span>{record.loss} thua</span></div>
+            </>
+          ) : <p className="mt-3 text-sm text-[#7d7d7d]">Chơi vài ván online để xem phong độ của bạn.</p>}
+          <dl className="mt-4 space-y-2 border-t border-white/[0.06] pt-3 text-sm">
+            <div className="flex justify-between gap-3"><dt className="text-[#7d7d7d]">Ván đã phân tích</dt><dd className="tabular-nums text-white">{games.length}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="shrink-0 text-[#7d7d7d]">Khai cuộc hay dùng</dt><dd className="truncate text-right text-white" title={favorite?.[0]}>{favorite ? favorite[0] : '—'}</dd></div>
+          </dl>
+        </section>
       </div>
-      <div className="flex flex-col items-start gap-1.5 lg:items-end">
-        <span className="text-[10px] font-bold uppercase tracking-[.14em] text-[#777]">Engine phân tích</span>
-        <div role="radiogroup" aria-label="Engine phân tích" className="grid w-full grid-cols-2 rounded-xl border border-white/[0.08] bg-bg-card p-1 sm:inline-flex sm:w-auto">
-          {([['offline', 'Stockfish 18', 'Chạy bằng CPU · không cần mạng', Cpu], ['online', 'Cloud', 'Máy chủ phân tích · không tốn CPU', Cloud]] as const).map(([source, label, hint, Icon]) => (
-            <button key={source} type="button" role="radio" aria-checked={engineSource === source} title={hint} onClick={() => chooseEngine(source)}
-              className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-left transition ${engineSource === source ? 'bg-brand-primary/15 text-white shadow-sm' : 'text-[#888] hover:bg-white/[0.04] hover:text-white'}`}>
-              <Icon size={15} className={engineSource === source ? 'text-brand-primary' : ''} />
-              <span><span className="block text-xs font-bold">{label}</span><span className="hidden text-[10px] text-[#777] sm:block">{hint}</span></span>
-            </button>
+
+      <section>
+        <SectionHead title="Học" note="Mỗi ngày một chút" />
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[
+            ['/puzzles', 'Câu đố chiếu hết', 'Gần 600 thế cờ, tự chuyển từ hết 1 sang hết 2, 3…'],
+            ['/openings', 'Khai cuộc', 'Giải thích từng nước, đi thử biến của riêng bạn'],
+            ['/mates', 'Chiếu hết cơ bản', 'Hai xe, vua hậu, vua xe, mã tượng… có hướng dẫn'],
+          ].map(([to, title, text]) => (
+            <Link key={to} to={to} className={`${panel} group block p-4 transition hover:border-white/20`}>
+              <div className="flex items-center justify-between text-sm font-semibold text-white">{title}<ArrowRight size={15} className="text-[#666] transition group-hover:translate-x-0.5 group-hover:text-white" /></div>
+              <p className="mt-1 text-xs leading-5 text-[#8a8a8a]">{text}</p>
+            </Link>
           ))}
         </div>
-        {engineMessage && <div className="text-[11px] font-medium text-[#a8ca82]">{engineMessage}</div>}
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <section>
+          <SectionHead title="Ván online gần đây" action={!isGuest && <button onClick={() => void loadOnline()} className="text-xs text-[#9a9a9a] hover:text-white"><RefreshCw size={13} className="mr-1 inline" />Làm mới</button>} />
+          <div className={`${panel} overflow-hidden`}>
+            {isGuest ? <GuestNote text="Ván online của khách không được lưu." /> : onlineLoading ? <Empty>Đang tải…</Empty> : onlineGames.length === 0 ? <Empty>Chưa có ván nào. <Link to="/online" className="font-semibold text-brand-primary hover:underline">Chơi online</Link></Empty> : (
+              <table className="w-full text-sm">
+                <tbody className="divide-y divide-white/[0.05]">
+                  {onlineGames.slice(0, 8).map((game) => {
+                    const meWhite = game.whiteUserId === user?.id;
+                    const won = game.result === (meWhite ? '1-0' : '0-1');
+                    const draw = game.result === '1/2-1/2';
+                    const opponent = meWhite ? game.blackName : game.whiteName;
+                    return (
+                      <tr key={game.id} className="hover:bg-white/[0.02]">
+                        <td className="w-1 py-2.5 pl-4 pr-2"><span className={`inline-block h-2 w-2 rounded-full ${draw ? 'bg-[#8a8a8a]' : won ? 'bg-brand-primary' : 'bg-[#c25450]'}`} title={draw ? 'Hòa' : won ? 'Thắng' : 'Thua'} /></td>
+                        <td className="max-w-0 py-2.5 pr-2"><div className="truncate text-white">{opponent}</div><div className="truncate text-[11px] text-[#7d7d7d]">{meWhite ? 'Trắng' : 'Đen'} · {game.termination}</div></td>
+                        <td className="hidden py-2.5 pr-2 font-mono text-xs tabular-nums text-[#9a9a9a] sm:table-cell">{game.timeControl}</td>
+                        <td className="py-2.5 pr-2 text-right text-xs tabular-nums text-[#7d7d7d]">{shortDate(game.createdAt)}</td>
+                        <td className="py-2.5 pr-3 text-right"><button onClick={() => void analyzeOnlineGame(game)} disabled={analyzingOnlineId !== null} className="rounded px-2 py-1 text-xs font-semibold text-brand-primary hover:bg-brand-primary/10 disabled:opacity-50">{analyzingOnlineId === game.id ? 'Đang…' : 'Phân tích'}</button></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </section>
+
+        <section>
+          <SectionHead title="Thế cờ đã nhận diện" action={!isGuest && <button onClick={() => void loadRecognized()} className="text-xs text-[#9a9a9a] hover:text-white"><RefreshCw size={13} className="mr-1 inline" />Làm mới</button>} />
+          <div className={`${panel} overflow-hidden`}>
+            {isGuest ? <GuestNote text="Khách vẫn nhận diện được, nhưng không lưu lại." /> : recognitionLoading ? <Empty>Đang tải…</Empty> : recognizedPositions.length === 0 ? <Empty>Chưa có. Tải ảnh bàn cờ ở phía dưới.</Empty> : (
+              <ul className="divide-y divide-white/[0.05]">
+                {recognizedPositions.slice(0, 5).map((position) => (
+                  <li key={position.id}>
+                    <div role="button" tabIndex={0} onClick={() => openRecognized(position.fen)} onKeyDown={(e) => { if (e.key === 'Enter') openRecognized(position.fen); }} className="group flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-white/[0.02]">
+                      <div className="w-12 shrink-0 overflow-hidden rounded-sm"><MiniBoard fen={position.fen} /></div>
+                      <div className="min-w-0 flex-1 text-xs"><div className="text-white">{position.fen.split(' ')[1] === 'b' ? 'Đen đi' : 'Trắng đi'}</div><div className="text-[#7d7d7d]">{new Date(position.createdAt).toLocaleString('vi-VN')}</div></div>
+                      <button type="button" aria-label="Xóa thế cờ" onClick={(e) => void deleteRecognized(e, position.id)} className="rounded p-1.5 text-[#666] opacity-0 transition hover:text-[#e47d79] group-hover:opacity-100"><Trash2 size={14} /></button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
       </div>
-    </section>
 
-    <section aria-labelledby="quick-actions"><div className="mb-4 flex items-center justify-between"><div><h2 id="quick-actions" className="text-base font-bold text-white">Thao tác nhanh</h2><p className="mt-0.5 text-xs text-[#777]">Bắt đầu từ những tác vụ thường dùng</p></div></div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">{quickActions.map(({title,description,icon:Icon,to},i)=><Card key={title} interactive className={`group cursor-pointer p-4 sm:p-5 ${i===0?'col-span-2 lg:col-span-1 ':''}${i===0?'border-brand-primary/40 bg-gradient-to-br from-brand-primary/15 to-transparent':''}`} onClick={()=>navigate(to)}><div className="flex items-start justify-between"><div className={`grid h-10 w-10 place-items-center rounded-xl text-[#a8ca82] transition group-hover:bg-brand-primary/15 ${i===0?'bg-brand-primary/20':'bg-white/[0.05]'}`}><Icon size={20}/></div><ChevronRight size={17} className="text-[#555] transition group-hover:translate-x-0.5 group-hover:text-[#999]"/></div><h3 className="mt-4 text-sm font-bold text-white sm:mt-5">{title}</h3><p className="mt-1 text-xs leading-5 text-[#858585]">{description}</p></Card>)}</div>
-    </section>
+      <section id="history">
+        <SectionHead title="Ván đã phân tích" action={!isGuest && <button onClick={() => void loadGames()} className="text-xs text-[#9a9a9a] hover:text-white"><RefreshCw size={13} className="mr-1 inline" />Làm mới</button>} />
+        <div className={`${panel} overflow-hidden`}>
+          {isGuest ? <GuestNote text="Bản phân tích của khách giữ 24 giờ qua link, không có danh sách." /> : loading ? <Empty>Đang tải…</Empty> : games.length === 0 ? <Empty>Chưa có ván nào. Dán PGN ở ngay dưới để bắt đầu.</Empty> : (
+            <table className="w-full text-sm">
+              <thead><tr className="border-b border-white/[0.06] text-left text-[11px] text-[#7d7d7d]"><th className="py-2 pl-4 font-medium">Ván</th><th className="hidden py-2 font-medium md:table-cell">Khai cuộc</th><th className="py-2 text-right font-medium">Chính xác (T / Đ)</th><th className="w-10" /></tr></thead>
+              <tbody className="divide-y divide-white/[0.05]">
+                {games.slice(0, 8).map((game) => {
+                  const s = game.statistics;
+                  const legacy = !!s && (s.whiteAccuracy == null || s.whiteAccuracy === 0) && (s.blackAccuracy == null || s.blackAccuracy === 0) && typeof s.accuracy === 'number';
+                  const wa = legacy ? s.accuracy : s?.whiteAccuracy;
+                  const ba = legacy ? s.accuracy : s?.blackAccuracy;
+                  const pct = (v: unknown) => (typeof v === 'number' ? v.toFixed(0) : '—');
+                  return (
+                    <tr key={game.id} onClick={() => navigate(`/analysis/${game.id}`)} className="cursor-pointer hover:bg-white/[0.02]">
+                      <td className="max-w-0 py-2.5 pl-4 pr-2"><div className="truncate text-white">{game.white || 'Trắng'} – {game.black || 'Đen'} <span className="text-xs text-[#7d7d7d]">{game.result}</span></div><div className="text-[11px] text-[#7d7d7d]">{game.date || 'Không rõ ngày'} · {Math.ceil((game.moves?.length ?? 0) / 2)} nước</div></td>
+                      <td className="hidden max-w-[220px] truncate py-2.5 pr-2 text-xs text-[#9a9a9a] md:table-cell">{detectOpening(game.moves || [])}</td>
+                      <td className="py-2.5 pr-2 text-right font-mono text-xs tabular-nums text-white">{pct(wa)} / {pct(ba)}</td>
+                      <td className="py-2.5 pr-3 text-right"><button aria-label="Xóa ván" onClick={(e) => void handleDelete(e, game.id)} disabled={deletingId === game.id} className="rounded p-1.5 text-[#666] transition hover:text-[#e47d79] disabled:opacity-40"><Trash2 size={14} /></button></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
 
-    <section aria-labelledby="stats"><div className="mb-4"><h2 id="stats" className="text-base font-bold text-white">Thống kê</h2><p className="mt-0.5 text-xs text-[#777]">Từ các ván online và ván đã phân tích của bạn</p></div>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{statCards.map(({label,value,icon:Icon,suffix,hint})=><Card key={label} className="min-w-0 p-5"><div className="flex items-center justify-between"><span className="text-xs font-medium text-[#858585]">{label}</span><Icon size={17} className="text-[#666]"/></div><div className={`mt-3 truncate font-bold tracking-tight text-white ${label.startsWith('Khai cuộc')?'text-base leading-8':'text-2xl'}`} title={value}>{value}<span className="ml-0.5 text-sm font-semibold text-[#888]">{suffix}</span></div>{hint&&<div className="mt-1 truncate text-[11px] text-[#777]">{hint}</div>}</Card>)}</div>
-    </section>
+      <section id="pgn-analysis" className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div>
+          <SectionHead title="Phân tích PGN" note={engineSource === 'offline' ? 'Stockfish chạy trên máy bạn, ván 40 nước mất khoảng nửa phút' : 'Máy chủ Cloud tính giúp'} />
+          <div className={`${panel} p-4`}>
+            <textarea value={pgnText} onChange={(e) => setPgnText(e.target.value)} rows={6} placeholder={'Dán PGN vào đây, ví dụ:\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 …'} className="w-full resize-y rounded-md border border-white/[0.08] bg-bg-sunken px-3 py-2.5 font-mono text-xs leading-5 text-white outline-none placeholder:text-[#555] focus:border-brand-primary/60" />
+            <input ref={fileInputRef} type="file" accept=".pgn,text/plain" className="hidden" onChange={(e) => void onPickFile(e.target.files?.[0] || null)} />
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex items-center gap-1.5 text-xs text-[#9a9a9a] hover:text-white"><Upload size={14} />{fileName || 'Hoặc chọn tệp .pgn'}</button>
+              <Button variant="primary" loading={analyzing} onClick={() => void handleAnalyze()} icon={<FileText size={15} />}>{analyzing ? 'Đang phân tích…' : 'Phân tích'}</Button>
+            </div>
+          </div>
+        </div>
+        <div>
+          <SectionHead title="Nhận diện từ ảnh" note="Chụp màn hình hoặc ảnh chụp bàn cờ" />
+          <div className={`${panel} flex h-[calc(100%-2.75rem)] flex-col justify-between gap-4 p-4`}>
+            <p className="text-sm leading-6 text-[#a3a3a3]">AI dựng lại vị trí từ ảnh, bạn kiểm tra lại rồi chọn <b className="font-semibold text-white">tự nghiên cứu</b> hoặc <b className="font-semibold text-white">chơi tiếp với máy</b>.</p>
+            <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void recognizeImage(f); e.target.value = ''; }} />
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => imageInputRef.current?.click()} loading={recognizing} icon={<Upload size={15} />}>{recognizing ? 'Đang nhận diện…' : 'Tải ảnh lên'}</Button>
+              <Button variant="secondary" onClick={() => void pasteBoardImage()} disabled={recognizing} icon={<Clipboard size={15} />}>Dán ảnh</Button>
+            </div>
+          </div>
+        </div>
+      </section>
 
-    {(error||success)&&<div className={`rounded-xl border px-4 py-3 text-sm ${error?'border-[#D9534F]/30 bg-[#D9534F]/10 text-[#ef8d89]':'border-brand-primary/30 bg-brand-primary/10 text-[#a8ca82]'}`}>{error||success}</div>}
-
-    <section aria-labelledby="recent-positions"><div className="mb-4 flex items-end justify-between"><div><h2 id="recent-positions" className="text-base font-bold text-white">Những thế cờ gần đây</h2><p className="mt-0.5 text-xs text-[#777]">Các vị trí AI vừa nhận diện từ ảnh</p></div><Button variant="ghost" onClick={()=>void loadRecognizedPositions()} icon={<RefreshCw size={15}/>} className="min-h-9 px-3" loading={recognitionHistoryLoading}>Làm mới</Button></div>
-      <Card className="overflow-hidden">{isGuest?<GuestHistoryNotice text="Khách vẫn nhận diện ảnh được, nhưng các thế cờ đã nhận diện chỉ được lưu khi có tài khoản."/>:recognitionHistoryLoading?<div className="p-8 text-center text-sm text-[#777]">Đang tải dữ liệu…</div>:recognizedPositions.length===0?<div className="p-8 text-center"><ScanLine className="mx-auto text-[#555]"/><div className="mt-3 text-sm font-semibold text-white">Chưa có thế cờ đã nhận diện</div><p className="mt-1 text-xs text-[#777]">Upload một ảnh bàn cờ để tạo lịch sử.</p></div>:<div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">{recognizedPositions.map((position,index)=><div key={position.id} role="button" tabIndex={0} onClick={()=>openRecognizedPosition(position.fen)} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openRecognizedPosition(position.fen)}}} className="group min-w-0 cursor-pointer rounded-xl border border-white/[0.08] bg-white/[0.025] p-4 text-left transition hover:border-brand-primary/45 hover:bg-brand-primary/[0.06]"><div className="flex gap-3"><div className="w-24 shrink-0 overflow-hidden rounded-md shadow-sm ring-1 ring-black/20" title={position.fen}><MiniBoard fen={position.fen}/></div><div className="flex min-w-0 flex-1 flex-col"><div className="flex items-start justify-between gap-2"><div className="text-sm font-bold text-white">Thế cờ #{recognizedPositions.length-index}</div><button type="button" aria-label="Xóa thế cờ" onClick={event=>void deleteRecognizedPosition(event,position.id)} className="-mr-1 -mt-1 rounded-lg p-1.5 text-[#666] transition hover:bg-[#D9534F]/10 hover:text-[#e47d79]"><Trash2 size={15}/></button></div><div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#777]"><Clock3 size={12}/>{new Date(position.createdAt).toLocaleString('vi-VN')}</div><div className="mt-1 text-[11px] text-[#888]">{position.fen.split(' ')[1]==='b'?'Đen đi':'Trắng đi'}</div><div className="mt-auto flex items-center justify-end gap-1 pt-2 text-[11px] font-semibold text-[#8fad70]">Mở thế cờ <ChevronRight size={14} className="transition group-hover:translate-x-0.5"/></div></div></div></div>)}</div>}</Card>
-    </section>
-
-    {!isGuest&&<section aria-labelledby="online-history"><div className="mb-4 flex items-end justify-between"><div><h2 id="online-history" className="text-base font-bold text-white">Ván online gần đây</h2><p className="mt-0.5 text-xs text-[#777]">Các ván thời gian thực bạn đã chơi</p></div><Button variant="ghost" onClick={()=>void loadOnlineGames()} icon={<RefreshCw size={15}/>}>Làm mới</Button></div>
-      <Card className="overflow-hidden">{onlineLoading?<div className="p-8 text-center text-sm text-[#777]">Đang tải dữ liệu…</div>:onlineGames.length===0?<div className="p-8 text-center"><Globe className="mx-auto text-[#555]"/><div className="mt-3 text-sm font-semibold text-white">Chưa có ván online</div><p className="mt-1 text-xs text-[#777]">Vào <Link to="/online" className="font-semibold text-[#a8ca82] hover:underline">Chơi online</Link> để ghép trận với người khác.</p></div>:<div className="divide-y divide-white/[0.06]">{onlineGames.map(game=>{const myColor=game.whiteUserId===user?.id?'w':'b';const won=(game.result==='1-0'&&myColor==='w')||(game.result==='0-1'&&myColor==='b');const outcome=game.result==='1/2-1/2'?'Hòa':won?'Thắng':'Thua';return <div key={game.id} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0"><div className="flex items-center gap-2 text-sm font-semibold text-white"><span className="truncate">{game.whiteName}</span><span className="text-xs font-normal text-[#666]">vs</span><span className="truncate">{game.blackName}</span></div><div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#777]"><span className="inline-flex items-center gap-1"><Clock3 size={12}/>{game.timeControl}</span><span>{game.termination}</span><span>{Math.ceil(game.moveCount/2)} nước</span><span>{new Date(game.createdAt).toLocaleString('vi-VN')}</span></div></div>
-        <div className="flex items-center justify-between gap-3 sm:justify-end"><span className={`rounded-md px-2 py-1 text-xs font-bold ${outcome==='Thắng'?'bg-brand-primary/15 text-[#a8ca82]':outcome==='Thua'?'bg-[#D9534F]/12 text-[#ef8d89]':'bg-white/[0.06] text-[#bbb]'}`}>{outcome} · {game.result}</span><Button variant="secondary" loading={analyzingOnlineId===game.id} onClick={()=>void analyzeOnlineGame(game)} icon={<BarChart3 size={15}/>}>Phân tích</Button></div>
-      </div>})}</div>}</Card>
-    </section>}
-
-    <section id="history" aria-labelledby="recent-analysis"><div className="mb-4 flex items-end justify-between"><div><h2 id="recent-analysis" className="text-base font-bold text-white">Phân tích gần đây</h2><p className="mt-0.5 text-xs text-[#777]">Các ván cờ được xử lý mới nhất</p></div><Button variant="ghost" onClick={()=>void loadGames()} icon={<RefreshCw size={15}/>} className="min-h-9 px-3" loading={loading}>Làm mới</Button></div>
-      <Card className="overflow-hidden">{isGuest?<GuestHistoryNotice text="Khách vẫn phân tích PGN được (giữ trong 24 giờ qua link), nhưng danh sách ván đã phân tích chỉ có khi đăng nhập."/>:loading?<div className="p-8 text-center text-sm text-[#777]">Đang tải dữ liệu…</div>:games.length===0?<div className="p-10 text-center"><BarChart3 className="mx-auto text-[#555]"/><div className="mt-3 text-sm font-semibold text-white">Chưa có phân tích</div><p className="mt-1 text-xs text-[#777]">Nhập một tệp PGN để bắt đầu.</p></div>:<div className="divide-y divide-white/[0.07]">{games.slice(0,6).map(game=>{
-        const s=game.statistics;const legacy=!!s&&(s.whiteAccuracy==null||s.whiteAccuracy===0)&&(s.blackAccuracy==null||s.blackAccuracy===0)&&typeof s.accuracy==='number';const whiteAccuracy=legacy?s.accuracy:s?.whiteAccuracy;const blackAccuracy=legacy?s.accuracy:s?.blackAccuracy;return <div key={game.id} onClick={()=>navigate(`/analysis/${game.id}`)} className="group flex cursor-pointer flex-col gap-3 p-4 transition hover:bg-white/[0.025] sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0"><div className="flex items-center gap-2 text-sm font-semibold text-white"><span className="truncate">{game.white||'Trắng'}</span>{game.whiteElo&&<span className="rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-[#999]">{game.whiteElo}</span>}<span className="text-xs font-normal text-[#666]">vs</span><span className="truncate">{game.black||'Đen'}</span>{game.blackElo&&<span className="rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-[#999]">{game.blackElo}</span>}<span className="rounded-md bg-white/[0.05] px-2 py-0.5 text-[10px] text-[#999]">{game.result}</span></div><div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#777]"><span className="flex items-center gap-1"><FileText size={12}/>{detectOpening(game.moves||[])}</span><span className="flex items-center gap-1"><Clock3 size={12}/>{game.date||'Không có ngày'}</span><span>{game.moves?.length??0} plies</span></div></div>
-          <div className="flex items-center justify-between gap-4 sm:justify-end"><div className="flex items-center gap-3 rounded-lg border border-white/[0.06] bg-black/10 px-3 py-1.5"><div className="text-right"><div className="text-[10px] text-[#888]">Trắng</div><div className="text-sm font-bold text-[#d7e8c5]">{typeof whiteAccuracy==='number'?`${whiteAccuracy.toFixed(1)}%`:'—'}</div></div><div className="h-7 w-px bg-white/10"/><div className="text-right"><div className="text-[10px] text-[#888]">Đen</div><div className="text-sm font-bold text-[#a8ca82]">{typeof blackAccuracy==='number'?`${blackAccuracy.toFixed(1)}%`:'—'}</div></div></div><button aria-label="Xóa ván" onClick={e=>void handleDelete(e,game.id)} disabled={deletingId===game.id} className="rounded-lg p-2 text-[#666] transition hover:bg-[#D9534F]/10 hover:text-[#e47d79] disabled:opacity-40"><Trash2 size={16}/></button><ChevronRight size={17} className="hidden text-[#555] transition group-hover:translate-x-0.5 group-hover:text-[#999] sm:block"/></div>
-        </div>})}</div>}</Card>
-    </section>
-
-    <section id="pgn-analysis" aria-labelledby="pgn-title"><div className="mb-4"><h2 id="pgn-title" className="text-base font-bold text-white">Phân tích PGN</h2><p className="mt-0.5 text-xs text-[#777]">Tải tệp hoặc dán nội dung ván đấu</p></div>
-      <Card className="p-5 sm:p-6"><div className="grid gap-5 lg:grid-cols-[280px_1fr]">
-        <div><input ref={fileInputRef} type="file" accept=".pgn,text/plain" className="hidden" onChange={e=>void onPickFile(e.target.files?.[0]||null)}/><button type="button" onClick={()=>fileInputRef.current?.click()} className="flex h-full min-h-44 w-full flex-col items-center justify-center rounded-xl border border-dashed border-white/[0.14] bg-bg-sunken p-6 text-center transition hover:border-brand-primary/50 hover:bg-bg-card"><div className="grid h-11 w-11 place-items-center rounded-xl bg-white/[0.05] text-[#999]"><Upload size={20}/></div><span className="mt-3 max-w-full truncate text-sm font-semibold text-white">{fileName||'Chọn tệp PGN'}</span><span className="mt-1 text-[11px] text-[#666]">Kéo thả hoặc nhấn để chọn</span></button></div>
-        <div><label className="mb-2 block text-xs font-semibold text-[#999]">Nội dung PGN</label><textarea value={pgnText} onChange={e=>setPgnText(e.target.value)} rows={7} placeholder={'[Event "Sample"]\n1. e4 e5 2. Nf3 ...'} className="w-full resize-y rounded-xl border border-white/[0.1] bg-bg-sunken px-4 py-3 font-mono text-xs leading-5 text-white outline-none transition placeholder:text-[#555] focus:border-brand-primary/60 focus:ring-2 focus:ring-brand-primary/10"/><div className="mt-3 flex justify-end"><Button variant="primary" loading={analyzing} onClick={()=>void handleAnalyze()} icon={<FileText size={16}/>}>{analyzing?'Đang phân tích…':'Phân tích ngay'}</Button></div></div>
-      </div></Card>
-      <Card className="mt-4 p-5 sm:p-6"><div className="flex flex-col justify-between gap-5 md:flex-row md:items-center"><div className="flex items-start gap-3"><div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-primary/12 text-[#9fc47a]"><Image size={21}/></div><div><h3 className="text-sm font-bold text-white">Nhận diện trạng thái từ ảnh</h3><p className="mt-1 max-w-2xl text-xs leading-5 text-[#777]">Upload hoặc dán ảnh bàn cờ. AI sẽ tái dựng vị trí và mở bàn chỉnh sửa để bạn kiểm tra trước khi bắt đầu.</p></div></div><div className="flex shrink-0 flex-wrap gap-2"><input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={event=>{const file=event.target.files?.[0];if(file)void recognizeImage(file);event.target.value=''}}/><Button onClick={()=>void pasteBoardImage()} disabled={recognizing} variant="secondary" icon={<Clipboard size={16}/>}>Dán ảnh</Button><Button onClick={()=>imageInputRef.current?.click()} loading={recognizing} icon={<Upload size={16}/>}>{recognizing?'Đang nhận diện…':'Upload ảnh'}</Button></div></div></Card>
-    </section>
-  </div>;
+      <p className="flex items-center gap-1.5 pb-2 text-xs text-[#666]"><Clock3 size={12} />Mẹo: bấm F11 khi đang chơi để vào chế độ tập trung, chỉ còn bàn cờ.</p>
+    </div>
+  );
 }

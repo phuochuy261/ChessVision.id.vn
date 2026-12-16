@@ -37,6 +37,7 @@ const OnlineLobby = lazyPage(() => import('./pages/OnlineLobby'));
 const OnlineGame = lazyPage(() => import('./pages/OnlineGame'));
 const SettingsPage = lazyPage(() => import('./pages/Settings'));
 const Contact = lazyPage(() => import('./pages/Contact'));
+const Guide = lazyPage(() => import('./pages/Guide'));
 const Tournaments = lazyPage(() => import('./pages/Tournaments'));
 const TournamentDetail = lazyPage(() => import('./pages/TournamentDetail'));
 const Profile = lazyPage(() => import('./pages/Profile'));
@@ -68,6 +69,10 @@ function App() {
           <Route
             path="/contact"
             element={<ProtectedRoute publicPage><AppShell><Contact /></AppShell></ProtectedRoute>}
+          />
+          <Route
+            path="/guide"
+            element={<ProtectedRoute publicPage><AppShell><Guide /></AppShell></ProtectedRoute>}
           />
           <Route
             path="/settings"

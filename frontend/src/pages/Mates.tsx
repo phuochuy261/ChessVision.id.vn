@@ -8,6 +8,7 @@ import { MATE_LESSONS, type MateLesson } from '../lib/mateLessons';
 import { analyzeInBrowser, preloadBrowserEngine, stopBrowserEngine } from '../lib/browserEngine';
 import { playMoveSound, playSound } from '../lib/sound';
 import { usePageMeta } from '../lib/seo';
+import ResizableBoard from '../components/chess/ResizableBoard';
 
 const DONE_KEY = 'mateLessonsDone';
 const loadDone = (): Set<string> => {
@@ -125,21 +126,23 @@ export default function Mates() {
       </aside>
 
       <section className="order-1 lg:order-2">
-        <div className="mx-auto w-full max-w-[min(640px,calc(100vh-9rem))]">
-          <Chessboard options={{
-            id: 'mate-lesson-board',
-            position: fen,
-            boardOrientation: 'white',
-            animationDurationInMs: 200,
-            allowDragging: status === 'playing',
-            canDragPiece: ({ piece }: { piece: { pieceType: string } }) => piece.pieceType[0] === 'w',
-            onPieceDrop: ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => (targetSquare ? play(sourceSquare, targetSquare) : false),
-            onSquareClick,
-            squareStyles: styles,
-            arrows: hint ? [hint] : [],
-            ...BOARD_SQUARE_STYLES,
-            boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1', borderRadius: 8, overflow: 'hidden' },
-          }} />
+        <div className="mx-auto w-full">
+          <ResizableBoard storageId="mates" fitParent defaultMax={680} reserveBelow={64} className="mx-auto">
+            <Chessboard options={{
+              id: 'mate-lesson-board',
+              position: fen,
+              boardOrientation: 'white',
+              animationDurationInMs: 200,
+              allowDragging: status === 'playing',
+              canDragPiece: ({ piece }: { piece: { pieceType: string } }) => piece.pieceType[0] === 'w',
+              onPieceDrop: ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => (targetSquare ? play(sourceSquare, targetSquare) : false),
+              onSquareClick,
+              squareStyles: styles,
+              arrows: hint ? [hint] : [],
+              ...BOARD_SQUARE_STYLES,
+              boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1', overflow: 'hidden' },
+            }} />
+          </ResizableBoard>
           <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
             <button onClick={() => start(lesson, positionIndex)} className="flex items-center gap-1.5 rounded-lg bg-bg-panel-light px-3 py-2 text-sm hover:bg-bg-raised"><RotateCcw size={15} /> Làm lại</button>
             <button onClick={() => start(lesson, (positionIndex + 1) % lesson.positions.length)} className="flex items-center gap-1.5 rounded-lg bg-bg-panel-light px-3 py-2 text-sm hover:bg-bg-raised"><Shuffle size={15} /> Thế khác ({positionIndex + 1}/{lesson.positions.length})</button>

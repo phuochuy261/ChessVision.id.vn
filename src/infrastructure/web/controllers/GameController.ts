@@ -151,7 +151,7 @@ export class GameController {
 
       const engineSource = req.body?.engineSource as 'offline' | 'online' | undefined;
       if (!userId) await cleanupExpiredGuestGames();
-      const game = await analyzeGameUseCase.execute(userId, pgn, { engineSource });
+      const game = await analyzeGameUseCase.execute(userId, pgn, { engineSource, evaluations: req.body?.evaluations });
 
       res.status(201).json({
         status: "success",

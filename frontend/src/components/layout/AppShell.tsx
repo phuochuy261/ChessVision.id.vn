@@ -4,6 +4,7 @@ import { Swords, X } from 'lucide-react';
 import { formatTimeControl, getSocket, request, type TimeControl } from '../../lib/online';
 import Navbar from './Navbar'; import Sidebar from './Sidebar'; import Footer from './Footer';
 import MobileTabBar from './MobileTabBar';
+import AnalysisProgressToast from '../ui/AnalysisProgress';
 import { useF11, useFullscreen } from './Fullscreen';
 import { ActiveGameProvider, useActiveGameStatus } from '../../context/ActiveGameContext';
 import { ActiveGameNotice, AiLockScreen, isAiPath } from '../online/ActiveGameNotice';
@@ -45,7 +46,9 @@ function Shell({children}:{children:ReactNode}) {
     if(!res.ok){ if(res.activeGameId) return navigate(`/online/game/${res.activeGameId}`); setInviteError(res.error||'Không nhận được lời mời'); setInvites((list)=>list.filter((i)=>i.code!==invite.code)); }
   };
   const decline=(invite:FriendChallenge)=>{ getSocket().emit('friends:challenge-decline',{code:invite.code}); setInvites((list)=>list.filter((i)=>i.code!==invite.code)); };
-  const { aiLocked } = useActiveGameStatus();
+  const { aiLocked, game } = useActiveGameStatus();
+  // While playing an online game the menus go away entirely (nothing to wander off to).
+  const inGame = Boolean(game && location.pathname === `/online/game/${game.gameId}`);
   const locked = aiLocked && isAiPath(location.pathname, location.hash);
   const fullscreen = useFullscreen();
   useF11(fullscreen.toggle, fullscreen.supported);
@@ -58,11 +61,12 @@ function Shell({children}:{children:ReactNode}) {
       <main className="mx-auto flex min-h-screen w-full max-w-[1600px] items-center px-3 py-3 sm:px-6"><div className="w-full"><Suspense fallback={loading}>{page}</Suspense></div></main>
       <button type="button" onClick={fullscreen.toggle} className="fixed right-3 top-3 z-[60] rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-xs font-semibold text-[#ccc] backdrop-blur hover:text-white">Thoát toàn màn hình <kbd className="ml-1 font-mono text-[10px] text-[#888]">Esc</kbd></button>
     </> : <>
-      <Navbar onMenuClick={()=>setMobileOpen(true)}/><Sidebar mobileOpen={mobileOpen} onMobileClose={()=>setMobileOpen(false)} collapsed={collapsed} onCollapsedChange={setCollapsed}/>
-      <div className={`flex min-h-screen flex-col pt-16 pb-[calc(4rem+env(safe-area-inset-bottom))] transition-[padding] duration-200 lg:pb-0 ${collapsed?'lg:pl-20':'lg:pl-64'}`}><main className="mx-auto w-full max-w-[1440px] flex-1 px-3 py-3 sm:px-6 sm:py-4 lg:px-8"><Suspense fallback={loading}>{page}</Suspense></main><div className="px-4 sm:px-6 lg:px-8"><Footer/></div></div>
-      <MobileTabBar onMore={()=>setMobileOpen(true)}/>
+      <Navbar minimal={inGame} onMenuClick={()=>setMobileOpen(true)}/>{!inGame&&<Sidebar mobileOpen={mobileOpen} onMobileClose={()=>setMobileOpen(false)} collapsed={collapsed} onCollapsedChange={setCollapsed}/>}
+      <div className={`flex min-h-screen flex-col pt-14 transition-[padding] duration-200 ${inGame?'':`pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0 ${collapsed?'lg:pl-[68px]':'lg:pl-60'}`}`}><main className="mx-auto w-full max-w-[1440px] flex-1 px-3 py-3 sm:px-6 sm:py-4 lg:px-8"><Suspense fallback={loading}>{page}</Suspense></main><div className="px-4 sm:px-6 lg:px-8"><Footer/></div></div>
+      {!inGame&&<MobileTabBar onMore={()=>setMobileOpen(true)}/>}
     </>}
     <ActiveGameNotice/>
+    <AnalysisProgressToast/>
     {(invites.length>0||inviteError)&&<div className="fixed bottom-4 right-4 z-[60] w-[min(360px,calc(100vw-2rem))] space-y-2">
       {inviteError&&<div className="flex items-start gap-2 rounded-xl border border-[#D9534F]/40 bg-[#2a1d1d] p-3 text-sm text-[#ef8d89] shadow-xl"><span className="flex-1">{inviteError}</span><button onClick={()=>setInviteError('')}><X size={16}/></button></div>}
       {invites.map((invite)=><div key={invite.code} className="rounded-xl border border-brand-primary/40 bg-bg-card p-3 shadow-xl">

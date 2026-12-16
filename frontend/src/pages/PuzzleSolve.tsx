@@ -10,6 +10,7 @@ import { loadSolved, markSolved, type PuzzleSummary } from '../lib/puzzles';
 import { playMoveSound, playSound } from '../lib/sound';
 import { useKingWarning } from '../lib/kingWarning';
 import { usePageMeta } from '../lib/seo';
+import ResizableBoard from '../components/chess/ResizableBoard';
 
 type Status = 'loading' | 'playing' | 'checking' | 'solved' | 'wrong' | 'error';
 
@@ -190,27 +191,29 @@ export default function PuzzleSolve() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-      <div className="mx-auto w-full max-w-[min(680px,calc(100vh-8rem))]">
+      <div className="mx-auto w-full">
         {fen && (
-          <Chessboard options={{
-            id: 'puzzle-board',
-            position: fen,
-            boardOrientation: side === 'w' ? 'white' : 'black',
-            animationDurationInMs: 200,
-            allowDragging: myTurn,
-            canDragPiece: ({ piece }: { piece: { pieceType: string } }) => piece.pieceType[0] === side,
-            onPieceDrop: ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => {
-              if (!targetSquare) return false;
-              const legal = new Chess(fen).moves({ square: sourceSquare as never, verbose: true }).some((m) => m.to === targetSquare);
-              if (legal) void play(sourceSquare, targetSquare);
-              return legal;
-            },
-            onSquareClick,
-            squareStyles: styles,
-            arrows: hint ? [hint] : [],
-            ...BOARD_SQUARE_STYLES,
-            boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1', borderRadius: 8, overflow: 'hidden' },
-          }} />
+          <ResizableBoard storageId="puzzle" fitParent defaultMax={680} reserveBelow={64} className="mx-auto">
+            <Chessboard options={{
+              id: 'puzzle-board',
+              position: fen,
+              boardOrientation: side === 'w' ? 'white' : 'black',
+              animationDurationInMs: 200,
+              allowDragging: myTurn,
+              canDragPiece: ({ piece }: { piece: { pieceType: string } }) => piece.pieceType[0] === side,
+              onPieceDrop: ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => {
+                if (!targetSquare) return false;
+                const legal = new Chess(fen).moves({ square: sourceSquare as never, verbose: true }).some((m) => m.to === targetSquare);
+                if (legal) void play(sourceSquare, targetSquare);
+                return legal;
+              },
+              onSquareClick,
+              squareStyles: styles,
+              arrows: hint ? [hint] : [],
+              ...BOARD_SQUARE_STYLES,
+              boardStyle: { width: '100%', height: 'auto', aspectRatio: '1 / 1', overflow: 'hidden' },
+            }} />
+          </ResizableBoard>
         )}
       </div>
 

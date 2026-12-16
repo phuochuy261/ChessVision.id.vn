@@ -28,7 +28,7 @@ function useCountTo(target: number) {
 }
 
 /** Live site counters: people online now and accounts registered (refreshed every 20 s). */
-export default function LiveStats({ className = '' }: { className?: string }) {
+export default function LiveStats({ className = '', compact = false }: { className?: string; compact?: boolean }) {
   const [stats, setStats] = useState<Stats | null>(null);
   useEffect(() => {
     let alive = true;
@@ -45,6 +45,13 @@ export default function LiveStats({ className = '' }: { className?: string }) {
   const online = useCountTo(stats?.online ?? 0);
   const registered = useCountTo(stats?.registered ?? 0);
   if (!stats) return null;
+  if (compact) return (
+    <div className={`flex items-center gap-3 text-xs text-[#9a9a9a] ${className}`} title="Số người đang mở ChessVision và số tài khoản đã đăng ký">
+      <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-brand-primary" /><b className="font-semibold tabular-nums text-white">{online.toLocaleString('vi-VN')}</b> online</span>
+      <span className="h-3 w-px bg-white/10" />
+      <span><b className="font-semibold tabular-nums text-white">{registered.toLocaleString('vi-VN')}</b> thành viên</span>
+    </div>
+  );
   return (
     <div className={`flex flex-wrap items-center gap-2 text-xs ${className}`}>
       <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-primary/30 bg-brand-primary/10 px-2.5 py-1 font-semibold text-[#cfe6b4]">
