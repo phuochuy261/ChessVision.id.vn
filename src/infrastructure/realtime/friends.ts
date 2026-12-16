@@ -198,6 +198,80 @@ export function attachFriendsSocket(socket: Socket, identity: Identity) {
     }
   });
 
+  /* ------------------------------ chat ------------------------------ */
+
+  const message = (m: { id: string; senderId: string; recipientId: string; body: string; createdAt: Date; readAt: Date | null }) =>
+    ({ id: m.id, from: m.senderId, to: m.recipientId, body: m.body, createdAt: m.createdAt, read: Boolean(m.readAt) });
+  const sentAt: number[] = [];
+
+  // Latest messages with one friend (older pages with `before`); marks theirs as read.
+  socket.on("chat:history", async (raw, ack) => {
+    if (needAccount(ack)) return;
+    const other = String(raw?.userId || "");
+    if (!isUuid(other)) return reply(ack, { ok: false, error: "Người dùng không hợp lệ" });
+    try {
+      const before = raw?.before ? new Date(String(raw.before)) : null;
+      const rows = await prisma.directMessage.findMany({
+        where: {
+          OR: [{ senderId: userId!, recipientId: other }, { senderId: other, recipientId: userId! }],
+          ...(before && !Number.isNaN(before.getTime()) ? { createdAt: { lt: before } } : {}),
+        },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      });
+      const marked = await prisma.directMessage.updateMany({ where: { senderId: other, recipientId: userId!, readAt: null }, data: { readAt: new Date() } });
+      if (marked.count) notifyUser(other, "chat:read", { by: userId });
+      reply(ack, { ok: true, messages: rows.reverse().map(message), more: rows.length === 50 });
+    } catch {
+      reply(ack, { ok: false, error: "Không tải được tin nhắn" });
+    }
+  });
+
+  socket.on("chat:send", async (raw, ack) => {
+    if (needAccount(ack)) return;
+    const other = String(raw?.userId || "");
+    const body = String(raw?.body || "").replace(/\s+$/g, "").slice(0, 1000);
+    if (!isUuid(other) || !body.trim()) return reply(ack, { ok: false, error: "Tin nhắn trống" });
+    const now = Date.now();
+    while (sentAt.length && now - sentAt[0] > 10_000) sentAt.shift();
+    if (sentAt.length >= 8) return reply(ack, { ok: false, error: "Bạn gửi nhanh quá, chờ vài giây nhé" });
+    try {
+      if (!(await areFriends(userId!, other))) return reply(ack, { ok: false, error: "Chỉ nhắn tin được với bạn bè" });
+      sentAt.push(now);
+      const row = await prisma.directMessage.create({ data: { senderId: userId!, recipientId: other, body } });
+      const payload = { ...message(row), fromName: identity.name };
+      notifyUser(other, "chat:message", payload);
+      notifyUser(userId!, "chat:message", payload);
+      reply(ack, { ok: true, message: payload });
+    } catch {
+      reply(ack, { ok: false, error: "Không gửi được tin nhắn" });
+    }
+  });
+
+  socket.on("chat:read", async (raw, ack) => {
+    if (needAccount(ack)) return;
+    const other = String(raw?.userId || "");
+    if (!isUuid(other)) return reply(ack, { ok: false });
+    try {
+      const marked = await prisma.directMessage.updateMany({ where: { senderId: other, recipientId: userId!, readAt: null }, data: { readAt: new Date() } });
+      if (marked.count) notifyUser(other, "chat:read", { by: userId });
+      reply(ack, { ok: true });
+    } catch {
+      reply(ack, { ok: false });
+    }
+  });
+
+  // Unread counts per friend (for badges).
+  socket.on("chat:unread", async (ack) => {
+    if (needAccount(ack)) return;
+    try {
+      const rows = await prisma.directMessage.groupBy({ by: ["senderId"], where: { recipientId: userId!, readAt: null }, _count: true });
+      reply(ack, { ok: true, unread: Object.fromEntries(rows.map((r) => [r.senderId, r._count])) });
+    } catch {
+      reply(ack, { ok: false, unread: {} });
+    }
+  });
+
   socket.on("friends:h2h", async (raw, ack) => {
     if (needAccount(ack)) return;
     const other = String(raw?.userId || "");

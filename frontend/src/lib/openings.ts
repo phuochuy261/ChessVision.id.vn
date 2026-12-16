@@ -5,7 +5,7 @@
 export interface OpeningLine { name: string; moves: string; idea: string }
 export interface Opening { id: string; name: string; eco: string; group: string; side: 'w' | 'b'; description: string; lines: OpeningLine[] }
 
-export const OPENING_GROUPS = ['1.e4 e5 (Ván mở)', 'Phòng thủ Sicilia', 'Phòng thủ Pháp', 'Phòng thủ Caro-Kann', '1.e4 — Phòng thủ khác', '1.d4 d5 (Ván đóng)', 'Phòng thủ Ấn Độ', 'Khai cuộc cánh'] as const;
+export const OPENING_GROUPS = ['1.e4 e5 (Ván mở)', 'Phòng thủ Sicilia', 'Phòng thủ Pháp', 'Phòng thủ Caro-Kann', '1.e4 — Phòng thủ khác', '1.d4 d5 (Ván đóng)', 'Phòng thủ Ấn Độ', 'Khai cuộc cánh', 'Bẫy khai cuộc'] as const;
 
 export const OPENINGS: Opening[] = [
   /* ---------------------------- 1.e4 e5 ---------------------------- */
@@ -56,6 +56,18 @@ export const OPENINGS: Opening[] = [
       { name: 'Gambit Vua — chấp nhận', moves: 'e4 e5 f4 exf4 Nf3 g5 h4 g4 Ne5', idea: 'Khai cuộc lãng mạn: thí tốt f để mở đường tấn công.' },
       { name: 'Gambit Vua — Falkbeer', moves: 'e4 e5 f4 d5 exd5 e4', idea: 'Đen từ chối và phản thí, tốt e4 chặn sự phát triển của Trắng.' },
       { name: 'Gambit Đan Mạch', moves: 'e4 e5 d4 exd4 c3 dxc3 Bc4 cxb2 Bxb2', idea: 'Thí hai tốt để có hai tượng nhắm thẳng vào vua Đen.' },
+    ],
+  },
+
+  {
+    id: 'vienna-bishop', name: 'Vienna, Ponziani & Khai cuộc Tượng', eco: 'C23–C29, C44', group: '1.e4 e5 (Ván mở)', side: 'w',
+    description: 'Những lựa chọn ít lý thuyết hơn Tây Ban Nha nhưng giàu bẫy và dễ chơi ở trình độ câu lạc bộ.',
+    lines: [
+      { name: 'Vienna — Frankenstein-Dracula', moves: 'e4 e5 Nc3 Nf6 Bc4 Nxe4 Qh5 Nd6 Bb3 Nc6 Nb5 g6 Qf3 f5 Qd5 Qe7 Nxc7+ Kd8 Nxa8 b6', idea: 'Trắng ăn xe a8 nhưng mã bị nhốt; Đen đổi lại có thế công mạnh — biến cờ cực sắc.' },
+      { name: 'Vienna — biến yên tĩnh', moves: 'e4 e5 Nc3 Nf6 g3 d5 exd5 Nxd5 Bg2 Nxc3 bxc3 Bd6 Nf3 O-O O-O', idea: 'Tượng g2 quét đường chéo dài, tốt c3 giúp Trắng giữ trung tâm.' },
+      { name: 'Khai cuộc Tượng', moves: 'e4 e5 Bc4 Nf6 d3 c6 Nf3 d5 Bb3 Bd6 Nc3 dxe4 Ng5 O-O Ngxe4', idea: 'Trắng giữ linh hoạt, tránh Petrov; tượng b3 vẫn đè điểm f7.' },
+      { name: 'Khai cuộc Ponziani', moves: 'e4 e5 Nf3 Nc6 c3 Nf6 d4 Nxe4 d5 Ne7 Nxe5 Ng6 Qd4 Qf6', idea: 'c3 chuẩn bị d4; Đen phản công ngay vào e4 là cách đáp tốt nhất.' },
+      { name: 'Gambit Latvia', moves: 'e4 e5 Nf3 f5 Nxe5 Qf6 d4 d6 Nc4 fxe4 Nc3 Qg6', idea: 'Đen thí ngay để tấn công — rủi ro cao, Trắng phát triển nhanh là đủ ưu thế.' },
     ],
   },
 
@@ -261,6 +273,33 @@ export const OPENINGS: Opening[] = [
       { name: 'Khai cuộc Bird', moves: 'f4 d5 Nf3 Nf6 e3 g6 b3 Bg7 Bb2 O-O Be2 c5 O-O', idea: 'f4 kiểm soát e5 — giống Hà Lan đảo ngược.' },
       { name: 'Gambit From (chống Bird)', moves: 'f4 e5 fxe5 d6 exd6 Bxd6 Nf3 g5', idea: 'Đen thí tốt để tấn công vua Trắng — cẩn thận bẫy Qh4#!' },
       { name: 'Larsen 1.b3', moves: 'b3 e5 Bb2 Nc6 e3 Nf6 Bb5 Bd6 Na3', idea: 'Tượng b2 đè e5, Trắng chơi linh hoạt.' },
+    ],
+  },
+  {
+    id: 'traps-white', name: 'Bẫy cho Trắng', eco: 'Bẫy', group: 'Bẫy khai cuộc', side: 'w',
+    description: 'Những bẫy kinh điển Trắng giăng ra trong khai cuộc. Học để dùng — và để không bao giờ dính phải khi cầm Đen.',
+    lines: [
+      { name: 'Chiếu hết học trò', moves: 'e4 e5 Bc4 Nc6 Qh5 Nf6 Qxf7#', idea: 'Hậu và tượng cùng đánh f7. Đen chặn được dễ dàng bằng ...g6 hoặc ...Qe7 — đừng mải phát triển mã mà quên f7.' },
+      { name: 'Chiếu hết Legal', moves: 'e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6 Nxe5 Bxd1 Bxf7+ Ke7 Nd5#', idea: 'Trắng bỏ hậu! Nếu Đen tham ăn hậu, ba quân nhỏ chiếu hết vua. Đúng ra Đen nên ăn mã e5.' },
+      { name: 'Mã ngạt trong Caro-Kann', moves: 'e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nd7 Qe2 Ngf6 Nd6#', idea: 'Tốt e7 bị ghim vào vua bởi hậu e2, nên mã d6 chiếu hết — vua bị chính quân mình vây kín.' },
+      { name: 'Bẫy Petrov: chiếu phát hiện', moves: 'e4 e5 Nf3 Nf6 Nxe5 Nxe4 Qe2 Nf6 Nc6+', idea: 'Mã nhảy đi mở đường hậu e2 chiếu vua và đồng thời tấn công hậu d8. Đen phải đi 3...d6 trước rồi mới ăn e4.' },
+      { name: 'Phòng thủ Damiano bị trừng phạt', moves: 'e4 e5 Nf3 f6 Nxe5 fxe5 Qh5+ Ke7 Qxe5+ Kf7 Bc4+ d5 Bxd5+ Kg6', idea: '...f6 làm yếu vua. Trắng thí mã để kéo vua Đen ra giữa bàn và tấn công liên tục.' },
+      { name: 'Bẫy Siberia (Smith-Morra)', moves: 'e4 c5 d4 cxd4 c3 dxc3 Nxc3 Nc6 Nf3 e6 Bc4 Qc7 O-O Nf6 Qe2 Ng4 h3 Nd4', idea: 'Ở đây Đen giăng bẫy: nếu 11.Nxd4?? thì ...Qh2#. Trắng cầm Smith-Morra phải nhớ thế này.' },
+    ],
+  },
+  {
+    id: 'traps-black', name: 'Bẫy cho Đen', eco: 'Bẫy', group: 'Bẫy khai cuộc', side: 'b',
+    description: 'Đen cũng có những cú lừa chết người. Cầm Trắng nhớ kỹ để né.',
+    lines: [
+      { name: 'Chiếu hết kẻ ngốc', moves: 'f3 e5 g4 Qh4#', idea: 'Ván cờ ngắn nhất có thể: Trắng mở toang đường chéo e1–h4. Không bao giờ đẩy f và g sớm như vậy.' },
+      { name: 'Bẫy Blackburne Shilling', moves: 'e4 e5 Nf3 Nc6 Bc4 Nd4 Nxe5 Qg5 Nxf7 Qxg2 Rf1 Qxe4+ Be2 Nf3#', idea: 'Đen bỏ tốt e5 làm mồi. Nếu Trắng ăn và tiếp tục tham, hậu và mã Đen chiếu hết. Trắng nên đáp 4.O-O hoặc 4.Nxd4.' },
+      { name: 'Gambit Stafford', moves: 'e4 e5 Nf3 Nf6 Nxe5 Nc6 Nxc6 dxc6 d3 Bc5 Bg5 Nxe4 Bxd8 Bxf2+ Ke2 Bg4#', idea: 'Đen thí tốt để có thế công. Trắng tưởng ăn được hậu nhưng bị chiếu hết bởi hai tượng.' },
+      { name: 'Bẫy Englund', moves: 'd4 e5 dxe5 Nc6 Nf3 Qe7 Bf4 Qb4+ Bd2 Qxb2 Bc3 Bb4 Qd2 Bxc3 Qxc3 Qc1#', idea: 'Gambit Englund ít được chơi nhưng bẫy này rất hiệu quả: hậu Đen ăn tốt b2 rồi chiếu hết ở c1.' },
+      { name: 'Bẫy cần câu (Fishing Pole)', moves: 'e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Ng4 h3 h5 hxg4 hxg4 Ne1 Qh4 f3 g3', idea: 'Đen thí mã để mở cột h. Nếu Trắng ăn mã, hậu và tốt g3 đe dọa chiếu hết ở h2.' },
+      { name: 'Bẫy con thuyền Noah', moves: 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 d6 d4 b5 Bb3 Nxd4 Nxd4 exd4 Qxd4 c5 Qd5 Be6 Qc6+ Bd7 Qd5 c4', idea: 'Chuỗi tốt a6–b5–c4 nhốt tượng b3 của Trắng. Trắng không nên ăn lại tốt d4 bằng hậu quá sớm.' },
+      { name: 'Bẫy con voi (Gambit Hậu)', moves: 'd4 d5 c4 e6 Nc3 Nf6 Bg5 Nbd7 cxd5 exd5 Nxd5 Nxd5 Bxd8 Bb4+ Qd2 Bxd2+ Kxd2 Kxd8', idea: 'Mã d5 trông như bị treo nhưng là mồi: nếu Trắng ăn, Đen được hơn một quân nhờ chiếu Bb4+.' },
+      { name: 'Bẫy Lasker (Phản gambit Albin)', moves: 'd4 d5 c4 e5 dxe5 d4 e3 Bb4+ Bd2 dxe3 Bxb4 exf2+ Ke2 fxg1=N+ Rxg1 Bg4+', idea: 'Tốt Đen tiến tới hàng 1 và phong thành mã có chiếu! Sau đó Bg4+ xiên vua và hậu Trắng.' },
+      { name: 'Bẫy Mortimer', moves: 'e4 e5 Nf3 Nc6 Bb5 Nf6 d3 Ne7 Nxe5 c6 Bc4 Qa5+', idea: 'Đen cố ý bỏ tốt e5. Khi mã Trắng ăn, ...c6 đuổi tượng và Qa5+ đánh đôi vua và mã e5.' },
     ],
   },
 ];

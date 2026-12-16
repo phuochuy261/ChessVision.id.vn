@@ -1,3 +1,4 @@
+import { analyzeInBrowser } from '../lib/browserEngine';
 import { BOARD_SQUARE_STYLES } from '../lib/boardThemes';
 import { canDragWith, useBoardPrefs } from '../lib/boardPrefs';
 import { playMoveSound, playSound } from '../lib/sound';
@@ -104,9 +105,14 @@ export default function GameAnalysis() {
     }
     let cancelled = false;
     setFreeLoading(true);
-    api.post('/api/games/analyze-position', { fen: freeFen, depth: 14 })
-      .then((response) => {
-        if (!cancelled) setFreeAnalysis(response.data.data);
+    // Stockfish on this device answers at once; the server is only the fallback.
+    analyzeInBrowser(freeFen, { depth: 18, movetime: 1500 })
+      .catch((error) => {
+        if (error instanceof Error && error.message === 'superseded') throw error;
+        return api.post('/api/games/analyze-position', { fen: freeFen, depth: 14 }).then((response) => response.data.data);
+      })
+      .then((data) => {
+        if (!cancelled) setFreeAnalysis(data);
       })
       .catch(() => {
         if (!cancelled) setFreeAnalysis(null);

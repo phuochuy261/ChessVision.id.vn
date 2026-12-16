@@ -44,6 +44,7 @@ const Friends = lazyPage(() => import('./pages/Friends'));
 const Openings = lazyPage(() => import('./pages/Openings'));
 const Puzzles = lazyPage(() => import('./pages/Puzzles'));
 const PuzzleSolve = lazyPage(() => import('./pages/PuzzleSolve'));
+const Mates = lazyPage(() => import('./pages/Mates'));
 const Admin = lazyPage(() => import('./pages/Admin'));
 
 function PageLoading() {
@@ -112,6 +113,7 @@ function App() {
           <Route path="/tournaments/:id" element={<ProtectedRoute publicPage><AppShell><TournamentDetail /></AppShell></ProtectedRoute>} />
           <Route path="/openings" element={<ProtectedRoute publicPage><AppShell><Openings /></AppShell></ProtectedRoute>} />
           <Route path="/puzzles" element={<ProtectedRoute publicPage><AppShell><Puzzles /></AppShell></ProtectedRoute>} />
+          <Route path="/mates" element={<ProtectedRoute publicPage><AppShell><Mates /></AppShell></ProtectedRoute>} />
           <Route path="/puzzles/:id" element={<ProtectedRoute publicPage><AppShell><PuzzleSolve /></AppShell></ProtectedRoute>} />
           <Route path="/admin" element={<ProtectedRoute><AppShell><Admin /></AppShell></ProtectedRoute>} />
           <Route path="/friends" element={<ProtectedRoute><AppShell><Friends /></AppShell></ProtectedRoute>} />

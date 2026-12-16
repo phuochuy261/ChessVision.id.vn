@@ -7,6 +7,7 @@ import { isAdminEmail } from "../auth/admin";
 import { Chess960Game, chess960StartFen } from "../chess/chess960";
 import { prisma } from "../database/prisma";
 import { areFriends, attachFriendsSocket, initFriends, notifyUser } from "./friends";
+import { setOnlineCounter } from "./stats";
 import { attachTournamentSocket, initTournaments, onTournamentGameEnd, tournamentBlocking, type TournamentRef } from "./tournaments";
 
 /**
@@ -530,6 +531,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     return ids;
   };
   let onlineCache = { at: 0, ids: new Set<string>() };
+  setOnlineCounter(() => onlineIds().size);
   initTournaments(io, {
     createGame,
     hasLiveGame: (gameId) => games.get(gameId)?.status === "playing",

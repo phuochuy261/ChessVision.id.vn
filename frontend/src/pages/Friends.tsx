@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Search, Swords, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import { Check, MessageCircle, Search, Swords, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import ChatPanel from '../components/friends/ChatPanel';
 import { Button } from '../components/ui/Button';
 import { useAuth } from '../context/AuthContext';
 import { formatTimeControl, getSocket, PRESETS, request, tcKey, type TimeControl } from '../lib/online';
@@ -33,7 +34,9 @@ function Score({ r }: { r: Friend['record'] }) {
 
 export default function Friends() {
   usePageMeta('Bạn bè', 'Kết bạn, mời bạn chơi cờ và xem tỉ số đối đầu.', '/friends');
-  const { isGuest } = useAuth();
+  const { isGuest, user } = useAuth();
+  const [chatWith, setChatWith] = useState<Friend | null>(null);
+  const [unread, setUnread] = useState<Record<string, number>>({});
   const navigate = useNavigate();
   const [data, setData] = useState<{ friends: Friend[]; incoming: Person[]; outgoing: Person[] }>({ friends: [], incoming: [], outgoing: [] });
   const [loading, setLoading] = useState(true);
@@ -66,11 +69,16 @@ export default function Friends() {
     const socket = getSocket();
     const onChanged = () => void load();
     const onDeclined = ({ by }: { by: string }) => { setSent(null); setError(`${by} đã từ chối lời mời chơi`); };
+    const loadUnread = () => request<{ ok: boolean; unread: Record<string, number> }>('chat:unread').then((res) => res.ok && setUnread(res.unread)).catch(() => {});
+    void loadUnread();
+    const onMessage = () => void loadUnread();
+    const onConnect = () => { onChanged(); void loadUnread(); };
+    socket.on('chat:message', onMessage);
     socket.on('friends:changed', onChanged);
     socket.on('friend:challenge-declined', onDeclined);
-    socket.on('connect', onChanged);
+    socket.on('connect', onConnect);
     const timer = setInterval(onChanged, 30_000); // online status
-    return () => { socket.off('friends:changed', onChanged); socket.off('friend:challenge-declined', onDeclined); socket.off('connect', onChanged); clearInterval(timer); };
+    return () => { socket.off('friends:changed', onChanged); socket.off('friend:challenge-declined', onDeclined); socket.off('connect', onConnect); socket.off('chat:message', onMessage); clearInterval(timer); };
   }, [isGuest, load]);
 
   useEffect(() => {
@@ -188,6 +196,9 @@ export default function Friends() {
                 </div>
                 <button title="Xem lịch sử đối đầu" onClick={() => void openH2H(f)} className="rounded-lg px-2 py-1 hover:bg-white/[0.05]"><Score r={f.record} /></button>
                 <div className="flex gap-1.5">
+                  <Button variant="ghost" title="Nhắn tin" onClick={() => { setChatWith(f); setUnread((u) => ({ ...u, [f.id]: 0 })); }}>
+                    <span className="relative inline-flex"><MessageCircle size={16} />{(unread[f.id] ?? 0) > 0 && <span className="absolute -right-2 -top-2 min-w-[16px] rounded-full bg-[#D9534F] px-1 text-center text-[10px] font-bold leading-4 text-white">{unread[f.id]}</span>}</span>
+                  </Button>
                   <Button variant="primary" icon={<Swords size={15} />} disabled={!f.online || Boolean(f.playingGameId)} title={!f.online ? 'Bạn ấy đang offline' : undefined} onClick={() => setInviting(f)}>Mời chơi</Button>
                   <Button variant="ghost" title="Hủy kết bạn" onClick={() => { if (window.confirm(`Hủy kết bạn với ${f.name}?`)) void act('friends:remove', { userId: f.id }); }}><UserMinus size={16} /></Button>
                 </div>
@@ -235,6 +246,8 @@ export default function Friends() {
           </div>
         </div>
       )}
+
+      {chatWith && user && <ChatPanel me={user.id} peer={data.friends.find((f) => f.id === chatWith.id) ?? chatWith} onClose={() => setChatWith(null)} />}
 
       {h2h && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setH2h(null)}>

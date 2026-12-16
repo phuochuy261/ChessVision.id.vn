@@ -8,7 +8,7 @@ import { DeleteGameUseCase } from "../../../domain/use-cases/DeleteGameUseCase";
 import { AnalyzeGameUseCase } from "../../../domain/use-cases/AnalyzeGameUseCase";
 import { AuthenticatedRequest } from "../middlewares/authMiddleware";
 import { BadRequestError, UnauthorizedError } from "../../../domain/errors/AppError";
-import { StockfishEngine, uciToSan } from "../../chess/stockfishEngine";
+import { uciToSan, withSharedEngine } from "../../chess/stockfishEngine";
 import { Chess } from "chess.js";
 import { prisma } from "../../database/prisma";
 import { recognitionWorker, RecognitionError } from "../../recognition/recognitionWorker";
@@ -170,9 +170,8 @@ export class GameController {
       const depth = Math.max(6, Math.min(22, Number(req.body?.depth) || 14));
       const skillLevel = Math.max(0, Math.min(20, Number(req.body?.skillLevel) || 20));
       const noise = Math.max(0, Math.min(1, Number(req.body?.noise) || 0));
-      const engine = new StockfishEngine();
-      try {
-        const result = await engine.evaluate(fen, depth, 3, skillLevel);
+      {
+        const result = await withSharedEngine((engine) => engine.evaluate(fen, depth, 3, skillLevel));
         let selectedMoveUci = result.bestMoveUci;
         if (noise > 0 && Math.random() < noise) {
           const chess = new Chess(fen);
@@ -197,8 +196,6 @@ export class GameController {
             })),
           },
         });
-      } finally {
-        await engine.quit();
       }
     } catch (err) {
       next(err);

@@ -8,6 +8,7 @@ import gameRoutes from "./routes/gameRoutes";
 import authRoutes from "./routes/authRoutes";
 import userRoutes from "./routes/userRoutes";
 import puzzleRoutes from "./routes/puzzleRoutes";
+import { statsRoutes } from "../realtime/stats";
 
 dotenv.config();
 
@@ -43,6 +44,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/games", gameRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/puzzles", puzzleRoutes);
+app.use("/api/stats", statsRoutes);
 
 app.get("/health", (req: Request, res: Response) => {
   res.status(200).json({

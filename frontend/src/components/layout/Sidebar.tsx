@@ -1,4 +1,4 @@
-import { BarChart3, BookOpen, Brain, Puzzle, Shield, ChevronLeft, ChevronRight, CircleHelp, FileText, Globe, History, LayoutDashboard, LogIn, LogOut, Mail, Lock, ScanLine, Settings, Swords, Trophy, UserRound, Users, X } from 'lucide-react';
+import { BarChart3, BookOpen, Crown, Brain, Puzzle, Shield, ChevronLeft, ChevronRight, CircleHelp, FileText, Globe, History, LayoutDashboard, LogIn, LogOut, Mail, Lock, ScanLine, Settings, Swords, Trophy, UserRound, Users, X } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useEngine } from '../../context/EngineContext';
@@ -14,6 +14,7 @@ const items = [
   { label: 'Tự luyện', icon: Brain, to: '/play/practice' },
   { label: 'Học khai cuộc', icon: BookOpen, to: '/openings' },
   { label: 'Câu đố chiếu hết', icon: Puzzle, to: '/puzzles' },
+  { label: 'Chiếu hết cơ bản', icon: Crown, to: '/mates' },
   { label: 'Chơi Offline', icon: Users, to: '/play/two-player' },
   { label: 'AI nhận diện bàn cờ', icon: ScanLine, to: '/recognition' },
   { label: 'Phân tích PGN', icon: FileText, to: '/dashboard#pgn-analysis' },
@@ -41,7 +42,7 @@ export default function Sidebar({ mobileOpen, onMobileClose, collapsed, onCollap
       <div className="my-2 border-t border-white/[0.07]"/>
       <nav className="space-y-0.5">{menu(user?.isAdmin ? [{ label: 'Quản trị', icon: Shield, to: '/admin' }, ...secondary] : secondary)}</nav>
       <div className="mt-auto space-y-1 pt-2">
-        <div className={`rounded-xl border border-brand-primary/20 bg-bg-dark p-3 ${collapsed?'hidden':''}`}><div className="flex items-center gap-2 text-xs font-semibold text-white"><BarChart3 size={15} className="text-brand-primary"/>{engineSource === 'offline' ? 'Stockfish 18 Native' : 'Cloud Evaluation'}</div><div className="mt-1 flex items-center gap-1.5 text-[10px] text-[#8fad70]"><span className="h-1.5 w-1.5 rounded-full bg-brand-primary"/>{engineSource === 'offline' ? 'Chạy bằng CPU' : 'Đã kết nối máy chủ Cloud'}</div></div>
+        <div className={`rounded-xl border border-brand-primary/20 bg-bg-dark p-3 ${collapsed?'hidden':''}`}><div className="flex items-center gap-2 text-xs font-semibold text-white"><BarChart3 size={15} className="text-brand-primary"/>{engineSource === 'offline' ? 'Stockfish 18' : 'Cloud Evaluation'}</div><div className="mt-1 flex items-center gap-1.5 text-[10px] text-[#8fad70]"><span className="h-1.5 w-1.5 rounded-full bg-brand-primary"/>{engineSource === 'offline' ? 'Chạy bằng CPU máy bạn' : 'Đã kết nối máy chủ Cloud'}</div></div>
         {isGuest
           ? <button onClick={()=>{logout();navigate('/login')}} className={`flex h-10 w-full items-center rounded-xl text-sm font-semibold text-[#a8ca82] transition hover:bg-brand-primary/10 ${collapsed?'justify-center':'gap-3 px-3'}`} title="Đăng nhập để lưu lịch sử"><LogIn size={18}/>{!collapsed&&'Đăng nhập / Đăng ký'}</button>
           : <button onClick={()=>{logout();navigate('/login')}} className={`flex h-10 w-full items-center rounded-xl text-sm text-[#888] transition hover:bg-[#D9534F]/10 hover:text-[#e47d79] ${collapsed?'justify-center':'gap-3 px-3'}`} title="Đăng xuất"><LogOut size={18}/>{!collapsed&&'Đăng xuất'}</button>}

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Chess } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
-import { Camera, CheckCircle2, Eraser, Puzzle as PuzzleIcon, RotateCw, Trash2, Upload, X } from 'lucide-react';
+import { Camera, CheckCircle2, Crown, Eraser, Puzzle as PuzzleIcon, RotateCw, Trash2, Upload, X } from 'lucide-react';
 import { api, getErrorMessage } from '../lib/api';
 import { Button } from '../components/ui/Button';
 import { useAuth } from '../context/AuthContext';
@@ -69,6 +69,7 @@ export default function Puzzles() {
           <h1 className="text-2xl font-bold">Câu đố chiếu hết</h1>
           <p className="text-sm text-[#999]">Bạn đi, Stockfish phòng thủ — tìm đường chiếu hết trong số nước cho phép. Đã giải {solved.size} câu.</p>
         </div>
+        <Button icon={<Crown size={16} />} onClick={() => navigate('/mates')}>Chiếu hết cơ bản</Button>
         {nextUnsolved && <Button variant="primary" onClick={() => navigate(`/puzzles/${nextUnsolved.id}`)}>Giải câu tiếp theo</Button>}
         {!isGuest && <Button icon={<Upload size={16} />} onClick={() => setUploading(true)}>Đăng câu đố</Button>}
       </header>

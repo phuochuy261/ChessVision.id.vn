@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import Footer from '../components/layout/Footer';
 import { DEFAULT_DESCRIPTION, DEFAULT_TITLE, usePageMeta } from '../lib/seo';
+import LiveStats from '../components/ui/LiveStats';
 
 const HERO_FEN = 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 6 5';
 
@@ -75,6 +76,7 @@ export default function Landing() {
               Ghép trận với người chơi khác trong vài giây, mời bạn bè bằng link, tổ chức giải hệ Thụy Sĩ hay vòng tròn,
               đấu với Stockfish và phân tích mọi ván cờ — ngay trên trình duyệt, không cần cài đặt.
             </p>
+            <LiveStats className="mt-5" />
             <div className="mt-7 flex flex-wrap gap-3">
               <button type="button" onClick={() => playNow('/online')} className="rounded-xl bg-brand-primary px-6 py-3 text-base font-extrabold text-[#151515] shadow-lg transition hover:-translate-y-0.5 hover:brightness-110">Chơi ngay</button>
               <button type="button" onClick={() => playNow('/play/computer')} className="rounded-xl border border-white/15 bg-white/[0.04] px-6 py-3 text-base font-bold text-white transition hover:bg-white/[0.08]">Đấu với máy</button>

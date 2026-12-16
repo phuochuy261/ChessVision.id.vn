@@ -25,7 +25,10 @@ export default function PuzzleSolve() {
   const [message, setMessage] = useState('');
   const [lastMove, setLastMove] = useState<[string, string] | null>(null);
   const [hint, setHint] = useState<Arrow | null>(null);
-  const [ids, setIds] = useState<string[]>([]);
+  const [all, setAll] = useState<PuzzleSummary[]>([]);
+  /** After a solve: 'rotate' moves on to the next mate length (1 → 2 → 3 …), 'same' keeps it. */
+  const [nextMode, setNextMode] = useState<'rotate' | 'same'>(() => (localStorage.getItem('puzzleNextMode') === 'same' ? 'same' : 'rotate'));
+  const [autoNext, setAutoNext] = useState<number | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const kingWarning = useKingWarning();
   const checkpoint = useRef<{ fen: string; movesMade: number; sans: string[] } | null>(null);
@@ -45,7 +48,7 @@ export default function PuzzleSolve() {
 
   useEffect(() => {
     api.get('/api/puzzles').then((res) => {
-      setIds((res.data.data.puzzles as PuzzleSummary[]).map((p) => p.id));
+      setAll((res.data.data.puzzles as PuzzleSummary[]).filter((p) => p.status === 'approved'));
       setIsAdmin(Boolean(res.data.data.isAdmin));
     }).catch(() => {});
   }, []);
@@ -120,13 +123,40 @@ export default function PuzzleSolve() {
     } catch (err) { setMessage(getErrorMessage(err)); }
   };
 
-  const next = () => {
+  /** The next puzzle: unsolved first, of the next mate length (or the same one, by choice). */
+  const pickNext = useCallback(() => {
     const solved = loadSolved();
-    const index = ids.indexOf(id);
-    const after = [...ids.slice(index + 1), ...ids.slice(0, Math.max(0, index))];
-    const target = after.find((p) => !solved.has(p)) || after[0];
-    if (target) navigate(`/puzzles/${target}`);
-  };
+    const lengths = [...new Set(all.map((p) => p.mateIn ?? 0))].sort((a, b) => a - b);
+    const current = puzzle?.mateIn ?? lengths[0] ?? 1;
+    const start = lengths.indexOf(current);
+    const order = nextMode === 'same'
+      ? [current, ...lengths.filter((n) => n !== current)]
+      : [...lengths.slice(start + 1), ...lengths.slice(0, start + 1)];
+    for (const length of order) {
+      const target = all.find((p) => p.id !== id && (p.mateIn ?? 0) === length && !solved.has(p.id));
+      if (target) return target;
+    }
+    return all.find((p) => p.id !== id && (p.mateIn ?? 0) === order[0]) ?? all.find((p) => p.id !== id);
+  }, [all, puzzle, nextMode, id]);
+  const nextPuzzle = status === 'solved' ? pickNext() : null;
+
+  const next = useCallback(() => {
+    setAutoNext(null);
+    const target = pickNext();
+    if (target) navigate(`/puzzles/${target.id}`);
+  }, [pickNext, navigate]);
+
+  // Solved: move on by itself after a short countdown (the player can cancel it).
+  useEffect(() => {
+    if (status !== 'solved') { setAutoNext(null); return; }
+    setAutoNext(4);
+  }, [status]);
+  useEffect(() => {
+    if (autoNext === null) return;
+    if (autoNext <= 0) { next(); return; }
+    const timer = window.setTimeout(() => setAutoNext((n) => (n === null ? null : n - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [autoNext, next]);
 
   const moderate = async (action: 'approved' | 'rejected' | 'delete') => {
     try {
@@ -211,8 +241,23 @@ export default function PuzzleSolve() {
           {status === 'wrong' && <Button variant="primary" icon={<RotateCcw size={15} />} onClick={retry}>Thử lại</Button>}
           {status !== 'wrong' && <Button icon={<Lightbulb size={15} />} disabled={!myTurn} onClick={() => void showHint()}>Gợi ý</Button>}
           <Button icon={<RotateCcw size={15} />} onClick={restart}>Làm lại từ đầu</Button>
-          <Button variant={status === 'solved' ? 'primary' : 'secondary'} className="col-span-2" icon={<SkipForward size={15} />} onClick={next}>Câu tiếp theo</Button>
+          <Button variant={status === 'solved' ? 'primary' : 'secondary'} className="col-span-2" icon={<SkipForward size={15} />} onClick={next}>
+            {autoNext !== null ? `Câu tiếp theo (${autoNext}s)` : 'Câu tiếp theo'}
+          </Button>
         </div>
+        {status === 'solved' && nextPuzzle && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-bg-card px-3 py-2 text-xs text-[#bbb]">
+            <span>Tiếp theo: <b className="text-white">Chiếu hết sau {nextPuzzle.mateIn} nước</b></span>
+            {autoNext !== null && <button onClick={() => setAutoNext(null)} className="font-semibold text-[#ddd] underline">Ở lại</button>}
+          </div>
+        )}
+        <label className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-bg-card px-3 py-2 text-xs text-[#bbb]">
+          Giải xong thì
+          <select value={nextMode} onChange={(e) => { const v = e.target.value as 'rotate' | 'same'; setNextMode(v); localStorage.setItem('puzzleNextMode', v); }} className="rounded-md border border-white/10 bg-bg-dark px-2 py-1 text-xs">
+            <option value="rotate">Đổi loại (Hết 1 → Hết 2 → …)</option>
+            <option value="same">Giữ cùng loại</option>
+          </select>
+        </label>
 
         {isAdmin && puzzle && (
           <div className="flex flex-wrap gap-2 rounded-xl border border-[#D9534F]/25 bg-[#D9534F]/[0.05] p-3">

@@ -1,11 +1,12 @@
 import { Router, type Response, type NextFunction } from "express";
 import { Chess } from "chess.js";
 import { prisma } from "../../database/prisma";
-import { StockfishEngine } from "../../chess/stockfishEngine";
+import { withSharedEngine } from "../../chess/stockfishEngine";
 import { isAdminEmail } from "../../auth/admin";
 import { authMiddleware, optionalAuthMiddleware, type AuthenticatedRequest } from "../middlewares/authMiddleware";
 import { guestRateLimit } from "../middlewares/guestRateLimit";
 import { SEED_PUZZLES } from "../../puzzles/seedPuzzles";
+import { LICHESS_PUZZLES } from "../../puzzles/lichessPuzzles";
 
 /**
  * Mate puzzles. The solver plays the attacking side; after each move the server
@@ -37,12 +38,7 @@ function normalizeFen(raw: unknown): { fen: string } | { error: string } {
 
 /** Evaluates with Stockfish; a negative mate score means the side to move is being mated. */
 async function evaluate(fen: string, depth: number, moveTimeMs: number) {
-  const engine = new StockfishEngine();
-  try {
-    return await engine.evaluate(fen, depth, 1, 20, moveTimeMs);
-  } finally {
-    await engine.quit();
-  }
+  return withSharedEngine((engine) => engine.evaluate(fen, depth, 1, 20, moveTimeMs));
 }
 
 const summary = (p: { id: string; fen: string; title: string; description: string | null; mateIn: number | null; rating: number | null; authorName: string; status: string; source: string; attempts: number; solves: number; createdAt: Date }) => ({
@@ -53,13 +49,15 @@ const summary = (p: { id: string; fen: string; title: string; description: strin
 /* ----------------------------- seed ----------------------------- */
 
 let seeding: Promise<void> | null = null;
-/** Adds the bundled puzzles once (when the table has none from the seed). */
+/** Adds the bundled puzzles that are not in the database yet (new ones arrive with updates). */
 export function ensureSeedPuzzles() {
   seeding ??= (async () => {
     try {
-      if (await prisma.puzzle.count({ where: { source: "seed" } })) return;
+      const existing = new Set((await prisma.puzzle.findMany({ where: { source: "seed" }, select: { fen: true } })).map((p) => p.fen));
+      const missing = [...SEED_PUZZLES, ...LICHESS_PUZZLES].filter((p, i, all) => !existing.has(p.fen) && all.findIndex((q) => q.fen === p.fen) === i);
+      if (!missing.length) return;
       await prisma.puzzle.createMany({
-        data: SEED_PUZZLES.map((p) => ({
+        data: missing.map((p) => ({
           fen: p.fen,
           title: `Chiếu hết sau ${p.mateIn} nước`,
           description: p.description,
@@ -72,7 +70,7 @@ export function ensureSeedPuzzles() {
           reviewedAt: new Date(),
         })),
       });
-      console.log(`Seeded ${SEED_PUZZLES.length} mate puzzles`);
+      console.log(`Seeded ${missing.length} mate puzzles`);
     } catch (err) {
       seeding = null;
       console.error("Seeding puzzles failed:", (err as Error).message);
@@ -95,7 +93,7 @@ router.get("/", optionalAuthMiddleware, async (req: AuthenticatedRequest, res, n
     const puzzles = await prisma.puzzle.findMany({
       where,
       orderBy: status === "approved" && !mine ? [{ mateIn: "asc" }, { rating: "asc" }, { createdAt: "asc" }] : [{ createdAt: "desc" }],
-      take: 500,
+      take: 2000,
     });
     const counts = await prisma.puzzle.groupBy({ by: ["status"], _count: true });
     res.json({

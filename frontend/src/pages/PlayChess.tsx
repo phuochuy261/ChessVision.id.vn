@@ -14,6 +14,7 @@ import { addMoveHints, PREMOVE_STYLE, SELECTED_STYLE } from '../lib/moveHints';
 import { addPremove, applyPremoves, boardFromFen, MAX_PREMOVES, premoveDestinations, resolvePremove, toPositionObject, touchesPremove, type Premove } from '../lib/premove';
 import { endedByMate, playMoveSound, playSound, type MoveSide } from '../lib/sound';
 import { useKingWarning } from '../lib/kingWarning';
+import { analyzeInBrowser, preloadBrowserEngine, stopBrowserEngine } from '../lib/browserEngine';
 
 type Mode = 'computer' | 'practice' | 'two-player';
 
@@ -22,6 +23,9 @@ interface PositionAnalysis {
   bestMove: string;
   depth: number;
 }
+
+/** A newer position replaced this request: not an error, and no reason to ask the server. */
+const isSuperseded = (error: unknown) => error instanceof Error && error.message === 'superseded';
 
 interface TimelineMove {
   uci: string;
@@ -33,7 +37,7 @@ const BOT_LEVELS = [
   { id: 'easy', name: 'Dễ · 1000', skillLevel: 4, depth: 8, noise: 0.30 },
   { id: 'medium', name: 'Trung bình · 1200', skillLevel: 8, depth: 10, noise: 0.15 },
   { id: 'advanced', name: 'Nâng cao · 1500', skillLevel: 14, depth: 14, noise: 0.05 },
-  { id: 'stockfish', name: 'Stockfish 18 Native (AVX-VNNI) · ~3500+', skillLevel: 20, depth: 18, noise: 0 },
+  { id: 'stockfish', name: 'Stockfish 18 · mạnh nhất ~3000+', skillLevel: 20, depth: 18, noise: 0 },
 ] as const;
 
 /** Castling rights a set-up position can have: king and rook still on their home squares. */
@@ -64,11 +68,23 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
   const timelineIndexRef = useRef(0);
   const [fen, setFen] = useState(chessRef.current.fen());
   const [status, setStatus] = useState('Trắng đi');
+  /** The computer is choosing its move (vs computer): the player waits. */
   const [thinking, setThinking] = useState(false);
+  /** A hint is being computed (practice): the player can keep moving meanwhile. */
+  const [hintLoading, setHintLoading] = useState(false);
   const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
   const [stockfishOn, setStockfishOn] = useState(true);
   const [analysis, setAnalysis] = useState<PositionAnalysis | null>(null);
   const [botLevel, setBotLevel] = useState('stockfish');
+  /** Recognition: study the position freely, or play it out against Stockfish. */
+  const [recognitionPlay, setRecognitionPlay] = useState<'study' | 'computer'>('study');
+  /** The side the player takes against the computer (White in the normal vs-computer page). */
+  const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
+  /** Against the computer: Stockfish answers by itself; off lets the player move both sides. */
+  const [autoReply, setAutoReply] = useState(true);
+  const vsComputer = mode === 'computer' || (initialRecognitionMode && recognitionPlay === 'computer');
+  const computerColor: 'w' | 'b' = playerColor === 'w' ? 'b' : 'w';
+  const computerActive = vsComputer && autoReply;
   const [timeline, setTimeline] = useState<TimelineMove[]>([]);
   const [timelineIndex, setTimelineIndex] = useState(0);
   const [setupMode, setSetupMode] = useState(initialRecognitionMode || onlineSetup);
@@ -91,7 +107,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [premoves, setPremoves] = useState<Premove[]>([]);
   // Vs computer the player is White: while Stockfish (Black) is to move, moves are queued as premoves.
-  const premoveMode = mode === 'computer' && !setupMode && !pendingPromotion && boardPrefs.premove && fen.split(' ')[1] === 'b' && !chessRef.current.isGameOver();
+  const premoveMode = computerActive && !setupMode && !pendingPromotion && boardPrefs.premove && fen.split(' ')[1] === computerColor && !chessRef.current.isGameOver();
   // Turning premove off in Settings drops whatever is queued.
   useEffect(() => { if (!boardPrefs.premove) setPremoves([]); }, [boardPrefs.premove]);
   const virtualBoard = useMemo(() => applyPremoves(boardFromFen(fen), premoves), [fen, premoves]);
@@ -145,6 +161,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
     setTimelineIndex(bounded);
     setAnalysis(null);
     setThinking(false);
+    setHintLoading(false);
     updatePosition();
     if (mode === 'two-player' && autoFlip) {
       setBoardOrientation(chess.turn() === 'w' ? 'white' : 'black');
@@ -152,21 +169,40 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
   };
 
   useEffect(() => {
-    if (setupMode || pendingPromotion || mode !== 'practice' || !stockfishOn || chessRef.current.isGameOver()) {
+    if (setupMode || pendingPromotion || mode !== 'practice' || vsComputer || !stockfishOn || chessRef.current.isGameOver()) {
       setAnalysis(null);
-      setThinking(false);
+      setHintLoading(false);
       return;
     }
     const id = ++requestId.current;
-    setThinking(true);
-    const server = () => api.post('/api/games/analyze-position', { fen, depth: 14 }).then(r => r.data.data);
-    // Lichess Cloud only knows common positions: fall back to our Stockfish when it has nothing.
-    const request = engineSource === 'online' ? analyzeOnline(fen).catch(server) : server();
+    setHintLoading(true);
+    setAnalysis(null);
+    // Stockfish on this device first (instant, no network); the server only if it cannot start.
+    const local = () => analyzeInBrowser(fen, { depth: 18, movetime: 1500 }).catch((error) => {
+      if (isSuperseded(error)) throw error;
+      return api.post('/api/games/analyze-position', { fen, depth: 14 }).then(r => r.data.data);
+    });
+    // Lichess Cloud only knows common positions: fall back to Stockfish when it has nothing.
+    const request = engineSource === 'online' ? analyzeOnline(fen).catch(local) : local();
     request
       .then((data) => { if (id === requestId.current) setAnalysis(data); })
       .catch(() => { if (id === requestId.current) setAnalysis(null); })
-      .finally(() => { if (id === requestId.current) setThinking(false); });
-  }, [fen, mode, stockfishOn, engineSource, pendingPromotion, setupMode]);
+      .finally(() => { if (id === requestId.current) setHintLoading(false); });
+  }, [fen, mode, stockfishOn, engineSource, pendingPromotion, setupMode, vsComputer]);
+
+  // Computer switched on (or the player changed sides) while it is its turn: let it move.
+  useEffect(() => {
+    const chess = chessRef.current;
+    if (!computerActive || setupMode || thinking || pendingPromotion || chess.isGameOver() || chess.turn() !== computerColor) return;
+    void askComputerToMove(chess.fen());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [computerActive, computerColor, setupMode]);
+
+  // Warm the on-device engine up front; stop its search when leaving the page.
+  useEffect(() => {
+    preloadBrowserEngine();
+    return () => stopBrowserEngine();
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -190,19 +226,28 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
         skillLevel: level.skillLevel,
         noise: level.noise,
       })).data.data;
+      // Stockfish on this device; the server only when the browser engine cannot start.
+      const local = () => analyzeInBrowser(positionFen, {
+        depth: level.depth,
+        movetime: level.id === 'stockfish' ? 2000 : 800,
+        skillLevel: level.skillLevel,
+        noise: level.noise,
+      }).catch((error) => { if (isSuperseded(error)) throw error; return server(); });
       // Lichess Cloud has evaluations only for well-known positions (mostly openings) and always
       // plays at full strength. Use it for the strongest level while it has data, otherwise our
       // Stockfish — before, a position Cloud did not know left the computer stuck without a move.
       const responseData = engineSource === 'online' && level.id === 'stockfish'
-        ? await analyzeOnline(positionFen).catch(server)
-        : await server();
+        ? await analyzeOnline(positionFen).catch(local)
+        : await local();
       const uci = responseData.bestMoveUci as string;
       if (!uci || chessRef.current.fen() !== positionFen) return;
       const move = chessRef.current.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' });
       if (move) commitMove(move, 'opponent');
       if (updatePosition() && !endedByMate(move?.san)) window.setTimeout(() => playSound('end'), 250);
-    } catch {
-      // Network hiccup or engine busy: try again a couple of times instead of freezing.
+    } catch (error) {
+      // A newer position took over: nothing to do. Otherwise (network hiccup, engine busy)
+      // try again a couple of times instead of freezing.
+      if (isSuperseded(error)) return;
       if (attempt < 2 && chessRef.current.fen() === positionFen) {
         retrying = true;
         window.setTimeout(() => void askComputerToMove(positionFen, attempt + 1), 1200 * (attempt + 1));
@@ -221,7 +266,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
     const chess = chessRef.current;
     if (targetSquare && premoveMode) return queuePremove(sourceSquare, targetSquare);
     if (!targetSquare || chess.isGameOver() || thinking || pendingPromotion) return false;
-    if (mode === 'computer' && chess.turn() !== 'w') return false;
+    if (computerActive && chess.turn() !== playerColor) return false;
     try {
       const piece = chess.get(sourceSquare as Square);
       if (requiresPromotion(piece, targetSquare)) {
@@ -257,7 +302,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
     if (setupMode || chess.isGameOver() || thinking || pendingPromotion) return false;
     const piece = chess.get(square as Square);
     if (!piece || piece.color !== chess.turn()) return false;
-    return !(mode === 'computer' && piece.color !== 'w');
+    return !(computerActive && piece.color !== playerColor);
   };
 
   // Click-to-move (Classic): click a piece to see its moves, click a dot to play.
@@ -265,7 +310,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
     if (!canClickWith(boardPrefs.moveMode)) return;
     if (premoveMode && selectedSquare && selectedSquare !== square && queuePremove(selectedSquare, square)) return;
     // Phones: tap an empty square or a premoved piece to cancel the premoves.
-    if (premoveMode && premoves.length && !selectedSquare && (virtualBoard[square]?.color !== 'w' || touchesPremove(premoves, square))) { cancelPremoves(); return; }
+    if (premoveMode && premoves.length && !selectedSquare && (virtualBoard[square]?.color !== playerColor || touchesPremove(premoves, square))) { cancelPremoves(); return; }
     if (selectedSquare && selectedSquare !== square) {
       const legal = chessRef.current.moves({ square: selectedSquare as Square, verbose: true }).some((move) => move.to === square);
       if (legal) {
@@ -315,10 +360,10 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
 
   // Stockfish has replied: play the first premove if it is legal now, otherwise drop the whole queue.
   useEffect(() => {
-    if (!premoves.length || thinking || mode !== 'computer') return;
+    if (!premoves.length || thinking || !computerActive) return;
     const chess = chessRef.current;
     if (chess.isGameOver()) { setPremoves([]); return; }
-    if (chess.turn() !== 'w') return;
+    if (chess.turn() !== playerColor) return;
     const [first, ...rest] = premoves;
     const legal = resolvePremove(chess.fen(), first);
     if (!legal) { setPremoves([]); playSound('illegal'); return; }
@@ -335,7 +380,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
     if (ending && !endedByMate(move.san)) window.setTimeout(() => playSound('end'), 250);
     if (mode === 'two-player' && autoFlip) {
       setBoardOrientation(chess.turn() === 'w' ? 'white' : 'black');
-    } else if (!ending && mode === 'computer' && chess.turn() === 'b') {
+    } else if (!ending && computerActive && chess.turn() === computerColor) {
       void askComputerToMove(chess.fen());
     }
   };
@@ -558,11 +603,9 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
       setThinking(false);
       setPendingPromotion(null);
       setFenMessage(null);
-      setBoardOrientation(setupBoardOrientation);
+      setBoardOrientation(initialRecognitionMode && recognitionPlay === 'computer' ? (playerColor === 'w' ? 'white' : 'black') : setupBoardOrientation);
       updatePosition();
-      if (mode === 'computer' && startColor === 'b' && !board.isGameOver()) {
-        window.setTimeout(() => void askComputerToMove(board.fen()), 0);
-      }
+      // The computer's first move, if it is its turn, comes from the effect that watches setupMode.
     } catch {
       setFenMessage({ type: 'error', text: 'Không thể bắt đầu từ vị trí này.' });
       setShowTurnPicker(false);
@@ -739,6 +782,27 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
               {showTurnPicker && (
               <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-[2px]">
                 <div role="dialog" aria-modal="true" aria-labelledby="turn-picker-title" className="ui-surface-enter w-full max-w-[430px] rounded-2xl border border-white/15 bg-bg-panel/95 p-5 shadow-2xl">
+                  {initialRecognitionMode && (
+                    <div className="mb-4">
+                      <div className="text-center text-sm font-bold text-white">Bạn muốn làm gì với thế cờ này?</div>
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        {(['study', 'computer'] as const).map((value) => (
+                          <button key={value} type="button" onClick={() => setRecognitionPlay(value)} className={`rounded-xl border-2 px-2 py-2.5 text-left transition cursor-pointer ${recognitionPlay === value ? 'border-brand-primary bg-brand-primary/15' : 'border-border-dark bg-bg-dark hover:border-gray-500'}`}>
+                            <span className="flex items-center gap-1.5 text-sm font-extrabold text-white">{value === 'study' ? <><Brain size={15}/> Tự nghiên cứu</> : <><Bot size={15}/> Chơi với máy</>}</span>
+                            <span className="mt-0.5 block text-[11px] leading-tight text-gray-400">{value === 'study' ? 'Tự đi cả hai bên, có gợi ý Stockfish bật/tắt.' : 'Máy tự đi nước tốt nhất cho bên kia (tắt được).'}</span>
+                          </button>
+                        ))}
+                      </div>
+                      {recognitionPlay === 'computer' && (
+                        <div className="mt-2 flex items-center justify-center gap-2 text-xs">
+                          <span className="text-gray-400">Bạn cầm</span>
+                          {(['w', 'b'] as const).map((color) => (
+                            <button key={color} type="button" onClick={() => setPlayerColor(color)} className={`h-8 rounded-lg border px-3 font-bold cursor-pointer ${playerColor === color ? 'border-brand-primary bg-brand-primary/15 text-white' : 'border-border-dark bg-bg-dark text-gray-400'}`}>{color === 'w' ? 'Trắng' : 'Đen'}</button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <div className="text-center">
                     <div id="turn-picker-title" className="text-xl font-extrabold text-white">Bên nào đến lượt?</div>
                     <div className="mt-1 text-xs text-gray-400">Chọn người đi trước để bắt đầu ván cờ</div>
@@ -903,6 +967,28 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
                 </h1>
                 <button onClick={() => navigate('/dashboard')} className="shrink-0 text-xs text-gray-400 hover:text-white cursor-pointer">← Dashboard</button>
               </div>
+              {initialRecognitionMode && (
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-2 rounded-lg border border-border-dark bg-bg-dark/40 p-1">
+                    {(['study', 'computer'] as const).map((value) => (
+                      <button key={value} onClick={() => setRecognitionPlay(value)} className={`flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-bold transition-colors cursor-pointer ${recognitionPlay === value ? 'bg-brand-primary text-bg-dark' : 'text-gray-400 hover:text-white'}`}>
+                        {value === 'study' ? <><Brain size={13}/> Tự nghiên cứu</> : <><Bot size={13}/> Chơi với máy</>}
+                      </button>
+                    ))}
+                  </div>
+                  {vsComputer && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <span className="text-gray-400">Bạn cầm</span>
+                      {(['w', 'b'] as const).map((color) => (
+                        <button key={color} onClick={() => { setPlayerColor(color); setBoardOrientation(color === 'w' ? 'white' : 'black'); }} className={`h-7 rounded-md border px-2 font-bold ${playerColor === color ? 'border-brand-primary bg-brand-primary/15 text-white' : 'border-border-dark bg-bg-panel-light text-gray-400'}`}>{color === 'w' ? 'Trắng' : 'Đen'}</button>
+                      ))}
+                      <button onClick={() => setAutoReply((on) => !on)} className="ml-auto h-7 rounded-md border border-border-dark bg-bg-panel-light px-2 font-bold text-white hover:bg-border-dark">
+                        Máy tự đi: <Circle size={8} fill="currentColor" className={`ml-0.5 inline ${autoReply ? 'text-brand-primary' : 'text-[#777]'}`}/> {autoReply ? 'Bật' : 'Tắt'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
               {!initialRecognitionMode && <div className="grid grid-cols-3 rounded-lg border border-border-dark bg-bg-dark/40 p-1">
                 <button onClick={() => navigate('/play/computer')} className={`flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-bold transition-colors cursor-pointer ${mode === 'computer' ? 'bg-brand-primary text-bg-dark' : 'text-gray-400 hover:text-white'}`}><Bot size={13}/> Máy</button>
                 <button onClick={() => navigate('/play/practice')} className={`flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-bold transition-colors cursor-pointer ${mode === 'practice' ? 'bg-brand-primary text-bg-dark' : 'text-gray-400 hover:text-white'}`}><Brain size={13}/> Tự luyện</button>
@@ -911,19 +997,19 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
               {mode !== 'two-player' && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   <select value={engineSource} onChange={(e) => setEngineSource(e.target.value as 'offline' | 'online')} aria-label="Nguồn engine" className="h-8 min-w-0 flex-1 basis-full rounded-lg border border-border-dark bg-bg-panel-light px-2 text-xs font-bold text-white outline-none cursor-pointer">
-                    <option value="offline">Stockfish 18 Native</option>
+                    <option value="offline">Stockfish 18 · CPU máy bạn</option>
                     <option value="online">Stockfish Cloud (~3200+)</option>
                   </select>
-                  {mode === 'computer' && engineSource === 'offline' && (
-                    <select value={botLevel} onChange={(event) => setBotLevel(event.target.value)} aria-label="Mức sức mạnh Stockfish Native" className="h-8 min-w-0 flex-1 rounded-lg border border-border-dark bg-bg-panel-light px-2 text-xs font-bold text-white outline-none cursor-pointer">
+                  {vsComputer && engineSource === 'offline' && (
+                    <select value={botLevel} onChange={(event) => setBotLevel(event.target.value)} aria-label="Mức sức mạnh Stockfish" className="h-8 min-w-0 flex-1 rounded-lg border border-border-dark bg-bg-panel-light px-2 text-xs font-bold text-white outline-none cursor-pointer">
                       {BOT_LEVELS.map((level) => <option key={level.id} value={level.id}>{level.name}</option>)}
                     </select>
                   )}
-                  {mode === 'computer' && (
+                  {vsComputer && (
                   <div className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${engineSource==='online'?'border-sky-400/25 bg-sky-500/10 text-sky-200':'border-brand-primary/30 bg-brand-primary/10 text-[#b9d59a]'}`} title="Elo chỉ là mức ước tính; sức mạnh thực tế phụ thuộc độ sâu, thời gian suy nghĩ và phần cứng máy chủ hoặc thiết bị">
                     {engineSource==='online'
                       ? 'Cloud · Elo ước tính 3200+'
-                      : `Native · Elo ${BOT_LEVELS.find(level=>level.id===botLevel)?.name.match(/(?:~)?\d+\+?/)?.[0]||'ước tính'}`}
+                      : `CPU máy bạn · Elo ${BOT_LEVELS.find(level=>level.id===botLevel)?.name.match(/~?\d{3,}\+?/)?.[0]||'ước tính'}`}
                   </div>
                 )}
                 </div>
@@ -931,7 +1017,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
               <div className="flex flex-wrap items-center gap-1.5">
                 <button onClick={reset} className="h-8 rounded-lg bg-brand-primary px-3 text-xs font-bold text-bg-dark cursor-pointer hover:brightness-110">Ván mới</button>
                 <button onClick={enterSetup} className="h-8 rounded-lg border border-border-dark bg-bg-panel-light px-3 text-xs font-bold text-white cursor-pointer hover:bg-border-dark">Xếp bàn cờ</button>
-                {(mode === 'practice' || !initialFenRef.current.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR')) && (
+                {!vsComputer && (mode === 'practice' || !initialFenRef.current.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR')) && (
                   <button onClick={() => setStockfishOn((on) => !on)} className="h-8 rounded-lg border border-border-dark bg-bg-panel-light px-3 text-xs font-bold text-white cursor-pointer hover:bg-border-dark">
                     Gợi ý: <Circle size={8} fill="currentColor" className={`ml-0.5 inline ${stockfishOn?'text-brand-primary':'text-[#777]'}`}/> {stockfishOn ? 'Bật' : 'Tắt'}
                   </button>
@@ -939,7 +1025,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
               </div>
             </header>
             <div className="flex items-center justify-between text-base font-bold text-white">
-              <span>{thinking ? 'Stockfish đang suy nghĩ…' : status}</span>
+              <span>{thinking ? 'Stockfish đang suy nghĩ…' : hintLoading ? `${status} · đang tìm gợi ý…` : status}</span>
               {mode === 'two-player' && (
                 <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${chessRef.current.turn() === 'w' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-purple-500/20 text-purple-300 border border-purple-500/40'}`}>
                   Lượt: {chessRef.current.turn() === 'w' ? 'Trắng' : 'Đen'}
@@ -951,7 +1037,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
               <div className="mt-1 text-xs font-semibold text-[#e58a83]">{premoves.length} premove: {premoves.map((p) => `${p.from}→${p.to}`).join(', ')} · chuột phải hoặc chạm ô trống để hủy</div>
             )}
 
-            {mode === 'practice' && analysis && stockfishOn && (
+            {mode === 'practice' && !vsComputer && analysis && stockfishOn && (
               <div className="mt-3 flex items-baseline justify-between rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2">
                 <span className="text-xs text-blue-300">Nước tốt nhất <b className="ml-1 text-lg text-white">{analysis.bestMove}</b></span>
                 <span className="text-xs text-gray-400">Depth {analysis.depth}</span>
@@ -969,7 +1055,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
               </div>
             </div>
 
-            {mode === 'computer' && !thinking && !pendingPromotion && fen.split(' ')[1] === 'b' && !chessRef.current.isGameOver() && (
+            {vsComputer && !thinking && !pendingPromotion && fen.split(' ')[1] === computerColor && !chessRef.current.isGameOver() && (
               <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5">
                 <span className="text-xs text-amber-300">{status.startsWith('Máy chưa') ? status : 'Đến lượt máy.'}</span>
                 <button type="button" onClick={() => void askComputerToMove(chessRef.current.fen())} className="shrink-0 rounded-lg bg-brand-primary px-3 py-1.5 text-xs font-bold text-bg-dark hover:brightness-110 cursor-pointer">Máy đi tiếp</button>

@@ -278,3 +278,28 @@ export function uciToSan(fen: string, uci: string): string {
     return uci;
   }
 }
+
+/**
+ * One long-lived engine for quick position requests (hints, computer moves, puzzle checks).
+ * Starting Stockfish costs far more than a short search on a small server, so requests share
+ * this process and run one after another.
+ */
+let sharedEngine: StockfishEngine | null = null;
+let sharedQueue: Promise<unknown> = Promise.resolve();
+
+export function withSharedEngine<T>(task: (engine: StockfishEngine) => Promise<T>): Promise<T> {
+  const run = sharedQueue.catch(() => undefined).then(async () => {
+    if (!sharedEngine) sharedEngine = new StockfishEngine();
+    try {
+      return await task(sharedEngine);
+    } catch (error) {
+      // A crashed or stuck engine is replaced on the next request.
+      const broken = sharedEngine;
+      sharedEngine = null;
+      await broken?.quit().catch(() => undefined);
+      throw error;
+    }
+  });
+  sharedQueue = run;
+  return run;
+}

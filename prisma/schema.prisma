@@ -222,6 +222,20 @@ model Friendship {
   @@map("friendships")
 }
 
+/// Private messages between friends.
+model DirectMessage {
+  id          String    @id @default(uuid())
+  senderId    String    @map("sender_id")
+  recipientId String    @map("recipient_id")
+  body        String
+  createdAt   DateTime  @default(now()) @map("created_at")
+  readAt      DateTime? @map("read_at")
+
+  @@index([senderId, recipientId, createdAt])
+  @@index([recipientId, readAt])
+  @@map("direct_messages")
+}
+
 /// Mate puzzles. Uploads by users wait for an admin ("pending"); admins' own and seeded ones are approved.
 model Puzzle {
   id          String    @id @default(uuid())

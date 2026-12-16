@@ -10,6 +10,7 @@ import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { useEngine, type EngineSource } from '../context/EngineContext';
 import { useActiveGameStatus } from '../context/ActiveGameContext';
+import LiveStats from '../components/ui/LiveStats';
 
 interface OnlineGameData {
   id: string;
@@ -98,6 +99,7 @@ export default function Dashboard() {
         <div className="mb-1 text-xs font-semibold uppercase tracking-[.16em] text-brand-primary">{greeting()}</div>
         <h1 className="text-2xl font-bold tracking-tight text-white">{user?.name ? `Chào ${firstName(user.name)}` : 'Chào bạn'} 👋</h1>
         <p className="mt-1 text-sm text-[#888]">Hôm nay bạn muốn chơi, luyện tập hay phân tích ván nào?</p>
+        <LiveStats className="mt-3" />
       </div>
       <div className="flex flex-col items-start gap-1.5 lg:items-end">
         <span className="text-[10px] font-bold uppercase tracking-[.14em] text-[#777]">Engine phân tích</span>
