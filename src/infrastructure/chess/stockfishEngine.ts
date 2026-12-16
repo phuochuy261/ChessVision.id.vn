@@ -1,4 +1,5 @@
 import { ChildProcessWithoutNullStreams, spawn } from "child_process";
+import fs from "fs";
 import path from "path";
 import { EngineScore } from "./moveQuality";
 
@@ -60,10 +61,16 @@ export class StockfishEngine {
         "stockfish-18-lite-single.js"
       );
 
-    const isNative = path.extname(enginePath).toLowerCase() === ".exe";
-    this.proc = spawn(isNative ? enginePath : process.execPath, isNative ? [] : [enginePath], {
+    // A native binary (stockfish.exe locally, /usr/games/stockfish in Docker) is several
+    // times faster than the WASM build; use the bundled WASM when the binary is missing.
+    let resolvedPath = enginePath;
+    if (process.env.STOCKFISH_PATH && !fs.existsSync(enginePath)) {
+      resolvedPath = path.join(process.cwd(), "node_modules", "stockfish", "bin", "stockfish-18-lite-single.js");
+    }
+    const isNative = ![".js", ".mjs", ".cjs"].includes(path.extname(resolvedPath).toLowerCase());
+    this.proc = spawn(isNative ? resolvedPath : process.execPath, isNative ? [] : [resolvedPath], {
       stdio: ["pipe", "pipe", "pipe"],
-      cwd: isNative ? path.dirname(enginePath) : process.cwd(),
+      cwd: isNative ? path.dirname(resolvedPath) : process.cwd(),
     });
 
     this.proc.stdout.setEncoding("utf8");
@@ -100,7 +107,7 @@ export class StockfishEngine {
     await this.waitForLine((line) => line === "readyok", 15000);
   }
 
-  async evaluate(fen: string, depth: number, multiPv = 1, skillLevel = 20): Promise<EvaluationResult> {
+  async evaluate(fen: string, depth: number, multiPv = 1, skillLevel = 20, moveTimeMs?: number): Promise<EvaluationResult> {
     if (!this.started) {
       await this.start();
     }
@@ -120,7 +127,7 @@ export class StockfishEngine {
     // Gửi lệnh go depth kèm movetime.
     // Stockfish sẽ dừng NGAY KHI đạt depth (thường chỉ 50ms - 300ms/nước),
     // hoặc tối đa maxMoveTimeMs (2000ms) nếu vị trí quá phức tạp.
-    const moveTime = this.maxMoveTimeMs;
+    const moveTime = moveTimeMs ? Math.max(100, Math.min(15000, moveTimeMs)) : this.maxMoveTimeMs;
     this.send(`go depth ${depth} movetime ${moveTime}`);
 
     // Timeout chờ kết quả = movetime + 5 giây buffer

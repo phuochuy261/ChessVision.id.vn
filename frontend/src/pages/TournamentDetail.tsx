@@ -64,9 +64,11 @@ export default function TournamentDetail() {
     const onPresence = (list: { key: number; online: boolean }[]) => {
       setT((prev) => prev && ({ ...prev, players: prev.players.map((p) => ({ ...p, online: list.find((x) => x.key === p.key)?.online ?? p.online })) }));
     };
+    const onDeleted = ({ id: deleted }: { id: string }) => { if (deleted === id) navigate('/tournaments'); };
     socket.on('tour:state', onState);
     socket.on('tour:presence', onPresence);
-    return () => { socket.off('tour:state', onState); socket.off('tour:presence', onPresence); };
+    socket.on('tour:deleted', onDeleted);
+    return () => { socket.off('tour:state', onState); socket.off('tour:presence', onPresence); socket.off('tour:deleted', onDeleted); };
   }, [socket, id, applyDetail]);
 
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
@@ -202,8 +204,18 @@ export default function TournamentDetail() {
         {error && <div role="alert" className="mt-3 rounded-lg border border-[#D9534F]/30 bg-[#D9534F]/10 px-3 py-2 text-sm text-[#ef8d89]">{error}</div>}
       </section>
 
+      {/* Admin: delete any tournament, whatever its state */}
+      {viewer?.isAdmin && (
+        <section className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-[#D9534F]/30 bg-[#D9534F]/[0.06] p-4">
+          <span className="mr-auto text-sm font-bold text-[#ef8d89]">Admin</span>
+          {confirm === 'delete'
+            ? <><span className="text-xs text-[#ef8d89]">Xóa hẳn giải này (cả huy hiệu đã trao)?</span><Button variant="danger" loading={busy === 'tour:delete'} onClick={() => void action('tour:delete').then((ok) => ok && navigate('/tournaments'))}>Xóa vĩnh viễn</Button><Button variant="ghost" onClick={() => setConfirm(null)}>Không</Button></>
+            : <Button variant="danger" onClick={() => setConfirm('delete')}>Xóa giải</Button>}
+        </section>
+      )}
+
       {/* Owner controls */}
-      {viewer?.isOwner && t.status !== 'finished' && t.status !== 'cancelled' && (
+      {(viewer?.isOwner || viewer?.isAdmin) && t.status !== 'finished' && t.status !== 'cancelled' && (
         <section className="mt-3 rounded-2xl border border-[#7FA650]/25 bg-[#7FA650]/[0.05] p-4">
           <div className="flex flex-wrap items-center gap-2">
             <span className="mr-auto flex items-center gap-1.5 text-sm font-bold text-[#cfe6b4]"><Settings2 size={16} /> Quản lý giải</span>

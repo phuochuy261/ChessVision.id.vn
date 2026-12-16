@@ -206,3 +206,38 @@ model TournamentAward {
   @@index([userId, createdAt])
   @@map("tournament_awards")
 }
+
+/// Friend links between registered users. A request is "pending" until the addressee accepts.
+model Friendship {
+  id          String   @id @default(uuid())
+  requesterId String   @map("requester_id")
+  addresseeId String   @map("addressee_id")
+  status      String   @default("pending") // pending | accepted
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([requesterId, addresseeId])
+  @@index([addresseeId])
+  @@map("friendships")
+}
+
+/// Mate puzzles. Uploads by users wait for an admin ("pending"); admins' own and seeded ones are approved.
+model Puzzle {
+  id          String    @id @default(uuid())
+  fen         String
+  title       String
+  description String?
+  mateIn      Int?      @map("mate_in")
+  solution    String? // UCI moves of one forced mate, space separated
+  rating      Int?
+  authorId    String?   @map("author_id")
+  authorName  String    @map("author_name")
+  status      String    @default("pending") // pending | approved | rejected
+  source      String    @default("user") // user | seed
+  attempts    Int       @default(0)
+  solves      Int       @default(0)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  reviewedAt  DateTime? @map("reviewed_at")
+
+  @@index([status, createdAt])
+  @@map("puzzles")
+}

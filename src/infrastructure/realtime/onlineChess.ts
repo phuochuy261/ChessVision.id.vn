@@ -3,8 +3,10 @@ import crypto from "crypto";
 import { Server, Socket } from "socket.io";
 import { Chess } from "chess.js";
 import { verifyToken } from "../auth/jwt";
+import { isAdminEmail } from "../auth/admin";
 import { Chess960Game, chess960StartFen } from "../chess/chess960";
 import { prisma } from "../database/prisma";
+import { areFriends, attachFriendsSocket, initFriends, notifyUser } from "./friends";
 import { attachTournamentSocket, initTournaments, onTournamentGameEnd, tournamentBlocking, type TournamentRef } from "./tournaments";
 
 /**
@@ -28,6 +30,7 @@ interface Identity {
   id: string; // userId or "guest:<uuid>"
   userId: string | null;
   name: string;
+  isAdmin?: boolean;
 }
 
 interface Seat extends Identity {
@@ -156,8 +159,8 @@ async function identify(socket: Socket): Promise<Identity> {
   if (typeof auth.token === "string" && auth.token) {
     try {
       const payload = verifyToken(auth.token);
-      const user = await prisma.user.findUnique({ where: { id: payload.id }, select: { id: true, name: true } });
-      if (user) return { id: user.id, userId: user.id, name: user.name };
+      const user = await prisma.user.findUnique({ where: { id: payload.id }, select: { id: true, name: true, email: true } });
+      if (user) return { id: user.id, userId: user.id, name: user.name, isAdmin: isAdminEmail(user.email) };
     } catch {
       // fall back to guest
     }
@@ -451,10 +454,25 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     },
   });
 
+  initFriends(io, {
+    isOnline: (userId) => {
+      if (Date.now() - onlineCache.at > 500) onlineCache = { at: Date.now(), ids: onlineIds() };
+      return onlineCache.ids.has(userId);
+    },
+    activeGameId: (userId) => {
+      const id = activeGameByPlayer.get(userId);
+      return id && games.get(id)?.status === "playing" ? id : null;
+    },
+  });
+
   io.on("connection", async (socket) => {
     const identity = await identify(socket);
     socket.data.identity = identity;
     attachTournamentSocket(socket, identity);
+    if (identity.userId) {
+      socket.join(`user:${identity.userId}`);
+      attachFriendsSocket(socket, identity);
+    }
 
     // Round-trip measurement for lag compensation (clients ack "net:ping").
     const ping = () => {
@@ -469,7 +487,7 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     ping();
     const pingTimer = setInterval(ping, PING_INTERVAL_MS);
     socket.on("disconnect", () => { clearInterval(pingTimer); socketRtt.delete(socket.id); });
-    socket.emit("me", { id: identity.id, name: identity.name, isGuest: !identity.userId, activeGameId: activeGameByPlayer.get(identity.id) || null });
+    socket.emit("me", { id: identity.id, name: identity.name, isGuest: !identity.userId, isAdmin: Boolean(identity.isAdmin), activeGameId: activeGameByPlayer.get(identity.id) || null });
     emitLobbyStats();
 
     const activeGame = () => {
@@ -488,6 +506,27 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     };
 
     socket.on("lobby:stats", (ack) => reply(ack, lobbyStats()));
+
+    // Admin: every game being played right now (open one to watch it live).
+    socket.on("admin:games", (ack) => {
+      if (!identity.isAdmin) return reply(ack, { ok: false, error: "Chỉ admin mới xem được" });
+      const now = Date.now();
+      const list = [...games.values()]
+        .filter((game) => game.status === "playing")
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map((game) => ({
+          id: game.id,
+          white: { name: game.white.name, isGuest: !game.white.userId, connected: game.white.sockets.size > 0 },
+          black: { name: game.black.name, isGuest: !game.black.userId, connected: game.black.sockets.size > 0 },
+          timeControl: game.timeControl,
+          variant: game.variant,
+          moves: plyOf(game),
+          fen: game.chess.fen(),
+          startedMinutesAgo: Math.floor((now - game.createdAt) / 60000),
+          tournament: game.tournament,
+        }));
+      reply(ack, { ok: true, games: list, seeks: seeks.size, online: io.engine.clientsCount });
+    });
 
     const canSeek = (ack: unknown) => {
       if (activeGame()?.status === "playing") { reply(ack, { ok: false, error: "Bạn đang có một ván chưa kết thúc", activeGameId: activeGame()!.id }); return false; }
@@ -542,22 +581,56 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       emitLobbyStats();
     });
 
-    socket.on("challenge:create", (raw, ack) => {
+    /** Builds an invitation from the client's options (time, board, color); returns its code or an error. */
+    const makeChallenge = (raw: any): { code: string; timeControl: TimeControl; challenge: Challenge } | { error: string; activeGameId?: string } => {
       const timeControl = parseTimeControl(raw);
-      if (!timeControl) return reply(ack, { ok: false, error: "Thời gian không hợp lệ" });
-      if (activeGame()?.status === "playing") return reply(ack, { ok: false, error: "Bạn đang có một ván chưa kết thúc", activeGameId: activeGame()!.id });
+      if (!timeControl) return { error: "Thời gian không hợp lệ" };
+      if (activeGame()?.status === "playing") return { error: "Bạn đang có một ván chưa kết thúc", activeGameId: activeGame()!.id };
       let setup: GameSetup = { variant: "standard", fen: null };
       if (raw?.variant === "chess960") setup = { variant: "chess960", fen: chess960StartFen() };
       else if (raw?.fen) {
         const parsed = parseCustomFen(raw.fen);
-        if ("error" in parsed) return reply(ack, { ok: false, error: parsed.error });
+        if ("error" in parsed) return { error: parsed.error };
         setup = { variant: "custom", fen: parsed.fen };
       }
       const color: Challenge["color"] = raw?.color === "w" || raw?.color === "b" ? raw.color : "random";
       for (const [code, challenge] of challenges) if (challenge.identity.id === identity.id) challenges.delete(code);
       const code = crypto.randomBytes(5).toString("base64url");
-      challenges.set(code, { code, identity, socketId: socket.id, timeControl, createdAt: Date.now(), setup, color });
-      reply(ack, { ok: true, code, timeControl });
+      const challenge: Challenge = { code, identity, socketId: socket.id, timeControl, createdAt: Date.now(), setup, color };
+      challenges.set(code, challenge);
+      return { code, timeControl, challenge };
+    };
+
+    socket.on("challenge:create", (raw, ack) => {
+      const made = makeChallenge(raw);
+      if ("error" in made) return reply(ack, { ok: false, ...made });
+      reply(ack, { ok: true, code: made.code, timeControl: made.timeControl });
+    });
+
+    // Invite a friend directly: they get a notification on every open tab.
+    socket.on("friends:challenge", async (raw, ack) => {
+      const friendId = String(raw?.userId || "");
+      if (!identity.userId) return reply(ack, { ok: false, error: "Hãy đăng nhập để mời bạn bè" });
+      if (!(await areFriends(identity.userId, friendId))) return reply(ack, { ok: false, error: "Người này chưa là bạn của bạn" });
+      if (!onlineIds().has(friendId)) return reply(ack, { ok: false, error: "Bạn của bạn đang offline" });
+      if (activeGameByPlayer.has(friendId) && games.get(activeGameByPlayer.get(friendId)!)?.status === "playing") return reply(ack, { ok: false, error: "Bạn của bạn đang trong một ván khác" });
+      const made = makeChallenge(raw);
+      if ("error" in made) return reply(ack, { ok: false, ...made });
+      notifyUser(friendId, "friend:challenge", {
+        code: made.code,
+        from: { id: identity.userId, name: identity.name },
+        timeControl: made.timeControl,
+        variant: made.challenge.setup.variant,
+        yourColor: made.challenge.color === "random" ? "random" : other(made.challenge.color),
+      });
+      reply(ack, { ok: true, code: made.code });
+    });
+
+    socket.on("friends:challenge-decline", (raw) => {
+      const challenge = challenges.get(String(raw?.code || ""));
+      if (!challenge || !challenge.identity.userId) return;
+      challenges.delete(challenge.code);
+      notifyUser(challenge.identity.userId, "friend:challenge-declined", { by: identity.name });
     });
 
     socket.on("challenge:info", (raw, ack) => {

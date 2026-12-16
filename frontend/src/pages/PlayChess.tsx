@@ -153,7 +153,9 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
     }
     const id = ++requestId.current;
     setThinking(true);
-    const request = engineSource === 'online' ? analyzeOnline(fen) : api.post('/api/games/analyze-position', { fen, depth: 14 }).then(r => r.data.data);
+    const server = () => api.post('/api/games/analyze-position', { fen, depth: 14 }).then(r => r.data.data);
+    // Lichess Cloud only knows common positions: fall back to our Stockfish when it has nothing.
+    const request = engineSource === 'online' ? analyzeOnline(fen).catch(server) : server();
     request
       .then((data) => { if (id === requestId.current) setAnalysis(data); })
       .catch(() => { if (id === requestId.current) setAnalysis(null); })
@@ -171,26 +173,44 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [thinking, pendingPromotion]);
 
-  const askComputerToMove = async (positionFen: string) => {
+  const askComputerToMove = async (positionFen: string, attempt = 0): Promise<void> => {
     setThinking(true);
+    let retrying = false;
     try {
       const level = BOT_LEVELS.find((item) => item.id === botLevel) || BOT_LEVELS[4];
-      const responseData = engineSource === 'online' ? await analyzeOnline(positionFen) : (await api.post('/api/games/analyze-position', {
+      const server = async () => (await api.post('/api/games/analyze-position', {
         fen: positionFen,
         depth: level.depth,
         skillLevel: level.skillLevel,
         noise: level.noise,
       })).data.data;
+      // Lichess Cloud has evaluations only for well-known positions (mostly openings) and always
+      // plays at full strength. Use it for the strongest level while it has data, otherwise our
+      // Stockfish — before, a position Cloud did not know left the computer stuck without a move.
+      const responseData = engineSource === 'online' && level.id === 'stockfish'
+        ? await analyzeOnline(positionFen).catch(server)
+        : await server();
       const uci = responseData.bestMoveUci as string;
       if (!uci || chessRef.current.fen() !== positionFen) return;
       const move = chessRef.current.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' });
       if (move) commitMove(move);
       if (updatePosition()) window.setTimeout(() => playSound('end'), 250);
+    } catch {
+      // Network hiccup or engine busy: try again a couple of times instead of freezing.
+      if (attempt < 2 && chessRef.current.fen() === positionFen) {
+        retrying = true;
+        window.setTimeout(() => void askComputerToMove(positionFen, attempt + 1), 1200 * (attempt + 1));
+      } else if (chessRef.current.fen() === positionFen) {
+        setStatus('Máy chưa trả lời được — bấm "Máy đi tiếp" để thử lại.');
+      }
     } finally {
-      setThinking(false);
+      if (!retrying) setThinking(false);
     }
   };
 
+  // Drops go through a ref: the board keeps the handler from drag start, which would treat a
+  // piece held while the engine moves as a premove instead of a normal move.
+  const dropRef = useRef<(args: { sourceSquare: string; targetSquare: string | null }) => boolean>(() => false);
   const onPieceDrop = ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => {
     const chess = chessRef.current;
     if (targetSquare && premoveMode) return queuePremove(sourceSquare, targetSquare);
@@ -675,6 +695,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
     return () => window.removeEventListener('paste', onPaste);
   }, [imageOrientation]);
 
+  dropRef.current = onPieceDrop;
   const arrows: Arrow[] = analysis?.bestMoveUci && stockfishOn
     ? [{ startSquare: analysis.bestMoveUci.slice(0, 2), endSquare: analysis.bestMoveUci.slice(2, 4), color: '#3b82f6' }]
     : [];
@@ -823,7 +844,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
               allowDragging: !pendingPromotion && (!thinking || premoveMode) && (setupMode || canDragWith(boardPrefs.moveMode)),
               canDragPiece: setupMode ? undefined : ({ square }: { square: string | null }) => Boolean(square && canMovePieceOn(square)),
               onPieceDrag: setupMode ? undefined : ({ square }: { square: string | null }) => setSelectedSquare(square && canMovePieceOn(square) ? square : null),
-              onPieceDrop: setupMode ? onSetupDrop : (args: { sourceSquare: string; targetSquare: string | null }) => { setSelectedSquare(null); return onPieceDrop(args); },
+              onPieceDrop: setupMode ? onSetupDrop : (args: { sourceSquare: string; targetSquare: string | null }) => { setSelectedSquare(null); return dropRef.current(args); },
               onSquareClick: setupMode ? ({ square }: { square: string }) => placeSetupPiece(square) : onPlaySquareClick,
               onSquareRightClick: setupMode ? undefined : cancelPremoves,
               squareStyles: setupMode ? undefined : playSquareStyles,
@@ -928,6 +949,12 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
               </div>
             </div>
 
+            {mode === 'computer' && !thinking && !pendingPromotion && fen.split(' ')[1] === 'b' && !chessRef.current.isGameOver() && (
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5">
+                <span className="text-xs text-amber-300">{status.startsWith('Máy chưa') ? status : 'Đến lượt máy.'}</span>
+                <button type="button" onClick={() => void askComputerToMove(chessRef.current.fen())} className="shrink-0 rounded-lg bg-brand-primary px-3 py-1.5 text-xs font-bold text-bg-dark hover:brightness-110 cursor-pointer">Máy đi tiếp</button>
+              </div>
+            )}
             {chessRef.current.isGameOver() && (
               <div className="mt-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-center">
                 <div className="text-sm font-bold text-emerald-400">🏁 Ván đấu kết thúc</div>
@@ -1048,7 +1075,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
 }
 
 async function analyzeOnline(fen: string): Promise<PositionAnalysis> {
-  const response = await fetch(`https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=1`);
+  const response = await fetch(`https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=1`, { signal: AbortSignal.timeout(4000) });
   if (!response.ok) throw new Error('Chessify Stockfish Cloud chưa có dữ liệu cho vị trí này');
   const data = await response.json(); const pv = data.pvs?.[0]; const uci = String(pv?.moves || '').split(/\s+/)[0];
   if (!uci) throw new Error('Chessify Stockfish Cloud không trả về nước đi');

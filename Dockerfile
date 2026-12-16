@@ -3,12 +3,13 @@ FROM node:22-bookworm-slim
 ENV NODE_ENV=production \
     PYTHONUNBUFFERED=1 \
     PYTHON_PATH=/opt/venv/bin/python \
-    CHESS_MODEL_PATH=/opt/models/best_model.onnx
+    CHESS_MODEL_PATH=/opt/models/best_model.onnx \
+    STOCKFISH_PATH=/usr/games/stockfish
 
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 python3-venv curl libglib2.0-0 libgl1 \
+    && apt-get install -y --no-install-recommends python3 python3-venv curl libglib2.0-0 libgl1 stockfish \
     && rm -rf /var/lib/apt/lists/* \
     && python3 -m venv /opt/venv
 

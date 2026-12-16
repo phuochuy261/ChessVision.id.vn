@@ -1,4 +1,5 @@
 import { Response, NextFunction } from "express";
+import { isAdminEmail } from "../../auth/admin";
 import { PrismaUserRepository } from "../../database/repositories/PrismaUserRepository";
 import { RegisterUserUseCase } from "../../../domain/use-cases/RegisterUserUseCase";
 import { LoginUserUseCase } from "../../../domain/use-cases/LoginUserUseCase";
@@ -23,7 +24,8 @@ export class AuthController {
       if (name.length < 2 || name.length > 80) throw new BadRequestError("Tên phải có từ 2 đến 80 ký tự");
       if (avatarUrlValue.length > 500) throw new BadRequestError("Đường dẫn ảnh đại diện quá dài");
       const user = await userRepository.update(req.user.id, { name, avatarUrl: avatarUrlValue || null });
-      const { passwordHash: _, ...safe } = user;
+      const { passwordHash: _, ...rest } = user;
+      const safe = { ...rest, isAdmin: isAdminEmail(user.email) };
       res.status(200).json({ status: "success", data: { user: safe } });
     } catch (err) { next(err); }
   }
@@ -103,7 +105,7 @@ export class AuthController {
 
       res.status(201).json({
         status: "success",
-        data: { user, token },
+        data: { user: { ...user, isAdmin: isAdminEmail(user.email) }, token },
       });
     } catch (err) {
       next(err);
@@ -115,9 +117,10 @@ export class AuthController {
       const { email, password } = req.body;
       const result = await loginUserUseCase.execute({ email, password });
 
+      const loggedIn = result as { user?: { email?: string } };
       res.status(200).json({
         status: "success",
-        data: result,
+        data: loggedIn.user ? { ...result, user: { ...loggedIn.user, isAdmin: isAdminEmail(loggedIn.user.email) } } : result,
       });
     } catch (err) {
       next(err);
@@ -135,7 +138,8 @@ export class AuthController {
         throw new UnauthorizedError("Tài khoản không tồn tại");
       }
 
-      const { passwordHash: _, ...safe } = user;
+      const { passwordHash: _, ...rest } = user;
+      const safe = { ...rest, isAdmin: isAdminEmail(user.email) };
       res.status(200).json({
         status: "success",
         data: { user: safe },

@@ -76,6 +76,31 @@ const PAGES = [
       <p>Giải có thể đặt mật khẩu: ai cũng thấy tên giải nhưng chỉ người có mật khẩu mới vào được. Người vô địch nhận huy hiệu trên hồ sơ.</p>`,
   },
   {
+    path: '/openings',
+    title: 'Học khai cuộc cờ vua — Tây Ban Nha, Sicilia Rồng, Con Nhím, Najdorf | ChessVision',
+    description: 'Học và luyện hơn 100 biến khai cuộc cờ vua miễn phí: Tây Ban Nha (Ruy Lopez), Sicilia biến Rồng, Con Nhím, Najdorf, Phòng thủ Pháp, Caro-Kann, Gambit Hậu, Ấn Độ cổ Vua, Grünfeld...',
+    priority: '0.8',
+    body: `
+      <h1>Học khai cuộc cờ vua</h1>
+      <p>Xem từng nước kèm ý tưởng, rồi tự đi lại các nước của bên Trắng hoặc Đen — hệ thống sẽ đi nước còn lại và báo ngay khi bạn đi sai.</p>
+      <ul>
+        <li>Ván mở 1.e4 e5: Tây Ban Nha (Marshall, Berlin, Breyer, Zaitsev), khai cuộc Ý, Scotland, Petrov, Gambit Vua.</li>
+        <li>Phòng thủ Sicilia: biến Rồng (Tấn công Nam Tư), Najdorf, Con Nhím, Sveshnikov, Taimanov, Scheveningen.</li>
+        <li>Phòng thủ Pháp, Caro-Kann, Pirc, Alekhine, Scandinavia.</li>
+        <li>Gambit Hậu, Slav, Semi-Slav, London, Catalan, Hà Lan, Ấn Độ cổ Vua, Grünfeld, Nimzo-Ấn, Benoni, khai cuộc Anh, Réti.</li>
+      </ul>`,
+  },
+  {
+    path: '/puzzles',
+    title: 'Câu đố cờ vua chiếu hết — ChessVision',
+    description: 'Giải câu đố chiếu hết sau 1, 2, 3, 4 nước với Stockfish đóng vai đối thủ. Tự đăng câu đố bằng FEN hoặc ảnh chụp bàn cờ.',
+    priority: '0.8',
+    body: `
+      <h1>Câu đố cờ vua chiếu hết</h1>
+      <p>Tìm đường chiếu hết trong số nước cho phép. Mỗi nước bạn đi, Stockfish trả lời bằng nước phòng thủ tốt nhất.</p>
+      <p>Bạn cũng có thể đăng câu đố của mình: dán FEN hoặc chụp ảnh bàn cờ để AI nhận diện, chọn bên đi trước, Stockfish sẽ kiểm tra thế cờ có chiếu hết bắt buộc.</p>`,
+  },
+  {
     path: '/contact',
     title: 'Liên hệ — ChessVision',
     description: 'Liên hệ tác giả ChessVision để góp ý, báo lỗi hoặc hợp tác.',

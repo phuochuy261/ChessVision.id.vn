@@ -207,6 +207,17 @@ export default function OnlineGame() {
     setSelected(piece?.color === myColor && selected !== square && (myTurn || premoveMode) ? square : null);
   };
 
+  // The board library keeps the drop handler it had when the drag started. Route drops
+  // through a ref so a piece held while the opponent moves is played normally on release
+  // (instead of being queued as a premove from the stale "not my turn" state).
+  const dropRef = useRef<(from: string, to: string | null) => boolean>(() => false);
+  dropRef.current = (from, to) => {
+    setSelected(null);
+    if (!to) return false;
+    const result = tryMove(from, to);
+    return result === 'played' || (result === 'premove' && !myTurn);
+  };
+
   /** Right click anywhere on the board: cancel every queued premove. */
   const cancelPremoves = () => { setPremoves([]); setSelected(null); };
 
@@ -311,14 +322,9 @@ export default function OnlineGame() {
               showAnimations: true,
               dragActivationDistance: 2,
               allowDragging: canPlay && !pendingPromotion && canDragWith(prefs.moveMode),
-              canDragPiece: ({ piece }: { piece: { pieceType: string } }) => (myTurn || premoveMode) && piece.pieceType[0] === myColor,
+              canDragPiece: ({ piece }: { piece: { pieceType: string } }) => canPlay && piece.pieceType[0] === myColor,
               onPieceDrag: ({ square }: { square: string | null }) => setSelected(square),
-              onPieceDrop: ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => {
-                setSelected(null);
-                if (!targetSquare) return false;
-                const result = tryMove(sourceSquare, targetSquare);
-                return result === 'played' || (result === 'premove' && !myTurn);
-              },
+              onPieceDrop: ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => dropRef.current(sourceSquare, targetSquare),
               onSquareClick,
               onSquareRightClick: cancelPremoves,
               squareStyles,

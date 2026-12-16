@@ -9,7 +9,7 @@ import {
   sideToMoveFromFen,
   uciToSan,
 } from "../../infrastructure/chess/stockfishEngine";
-import { CloudStockfishEngine } from "../../infrastructure/chess/cloudStockfishEngine";
+import { CloudStockfishEngine, fetchCloudEval } from "../../infrastructure/chess/cloudStockfishEngine";
 import {
   averageAccuracy,
   centipawnLoss,
@@ -71,7 +71,7 @@ export class AnalyzeGameUseCase {
       throw new InternalServerError("Không thể lưu ván đấu");
     }
 
-    const engine = options?.engineSource === "online" ? new CloudStockfishEngine() : new StockfishEngine();
+    const engine = options?.engineSource === "online" ? new CloudStockfishEngine() : new OpeningCloudEngine();
     const whiteCpls: number[] = [];
     const blackCpls: number[] = [];
     const whiteMoveAccuracies: number[] = [];
@@ -112,7 +112,8 @@ export class AnalyzeGameUseCase {
       const evaluatePosition = async (fen: string) => {
         const hit = cache.get(fen);
         if (hit) return hit;
-        const result = await engine.evaluate(fen, depth, 3);
+        // MultiPV 2: classification only needs the best and the second-best line.
+        const result = await engine.evaluate(fen, depth, 2);
         if (cache.size > 4) cache.delete(cache.keys().next().value as string);
         cache.set(fen, result);
         return result;
@@ -496,5 +497,28 @@ function buildCleanClassificationReason(quality: string, lost: number, opponentH
       ? "SAI LẦM NGHIÊM TRỌNG: cho phép đối thủ thực hiện chuỗi nước chiếu hết bắt buộc."
       : `SAI LẦM NGHIÊM TRỌNG: Win% giảm ${lost}%; nước đi có thể treo quân vô cớ hoặc làm đảo ngược hoàn toàn cục diện.`;
     default: return `Duy trì vị thế tương đương với lựa chọn của Stockfish; Win% giảm ${lost}%.`;
+  }
+}
+
+/**
+ * Local Stockfish, but positions Lichess already analysed deeply (the opening)
+ * come from its cloud in ~0.1 s instead of a full search on our small server.
+ * Once a position is unknown the game has left theory, so the cloud is not
+ * asked again for the rest of the game.
+ */
+class OpeningCloudEngine {
+  private local = new StockfishEngine();
+  private cloudActive = true;
+
+  start() { return this.local.start(); }
+  quit() { return this.local.quit(); }
+
+  async evaluate(fen: string, depth: number, multiPv = 1): Promise<EvaluationResult> {
+    if (this.cloudActive) {
+      const cloud = await fetchCloudEval(fen, multiPv, 1500);
+      if (cloud && cloud.depth >= depth && cloud.lines.length >= Math.min(multiPv, 2)) return cloud;
+      this.cloudActive = false;
+    }
+    return this.local.evaluate(fen, depth, multiPv);
   }
 }

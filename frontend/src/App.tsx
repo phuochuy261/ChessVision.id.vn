@@ -17,6 +17,11 @@ import Tournaments from './pages/Tournaments';
 import TournamentDetail from './pages/TournamentDetail';
 import Profile from './pages/Profile';
 import Landing from './pages/Landing';
+import Friends from './pages/Friends';
+import Openings from './pages/Openings';
+import Puzzles from './pages/Puzzles';
+import PuzzleSolve from './pages/PuzzleSolve';
+import Admin from './pages/Admin';
 import { ThemeProvider } from './context/ThemeContext';
 import { EngineProvider } from './context/EngineContext';
 
@@ -76,6 +81,11 @@ function App() {
           <Route path="/online/game/:gameId" element={<ProtectedRoute><AppShell><OnlineGame /></AppShell></ProtectedRoute>} />
           <Route path="/tournaments" element={<ProtectedRoute publicPage><AppShell><Tournaments /></AppShell></ProtectedRoute>} />
           <Route path="/tournaments/:id" element={<ProtectedRoute publicPage><AppShell><TournamentDetail /></AppShell></ProtectedRoute>} />
+          <Route path="/openings" element={<ProtectedRoute publicPage><AppShell><Openings /></AppShell></ProtectedRoute>} />
+          <Route path="/puzzles" element={<ProtectedRoute publicPage><AppShell><Puzzles /></AppShell></ProtectedRoute>} />
+          <Route path="/puzzles/:id" element={<ProtectedRoute publicPage><AppShell><PuzzleSolve /></AppShell></ProtectedRoute>} />
+          <Route path="/admin" element={<ProtectedRoute><AppShell><Admin /></AppShell></ProtectedRoute>} />
+          <Route path="/friends" element={<ProtectedRoute><AppShell><Friends /></AppShell></ProtectedRoute>} />
           <Route path="/profile/:id" element={<ProtectedRoute><AppShell><Profile /></AppShell></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>

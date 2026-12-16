@@ -44,6 +44,7 @@ export interface Me {
   id: string;
   name: string;
   isGuest: boolean;
+  isAdmin?: boolean;
   activeGameId: string | null;
 }
 
@@ -116,13 +117,24 @@ export function getSocket(): Socket {
 export function request<T = Record<string, unknown>>(event: string, payload?: unknown, timeoutMs = 10_000): Promise<T> {
   const s = getSocket();
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Máy chủ không phản hồi, vui lòng thử lại')), timeoutMs);
+    const timer = setTimeout(() => { meListeners.delete(onReady); reject(new Error('Máy chủ không phản hồi, vui lòng thử lại')); }, timeoutMs);
     const done = (response: T) => {
       clearTimeout(timer);
       resolve(response);
     };
-    if (payload === undefined) s.emit(event, done);
-    else s.emit(event, payload, done);
+    const send = () => {
+      if (payload === undefined) s.emit(event, done);
+      else s.emit(event, payload, done);
+    };
+    // The server registers its handlers only after identifying the connection
+    // (it then sends "me"); an event sent earlier would be dropped.
+    function onReady(me: Me | null) {
+      if (!me) return;
+      meListeners.delete(onReady);
+      send();
+    }
+    if (currentMe) send();
+    else meListeners.add(onReady);
   });
 }
 

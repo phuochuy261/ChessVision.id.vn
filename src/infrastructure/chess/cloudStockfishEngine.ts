@@ -1,5 +1,53 @@
 import { StockfishEngine, EvaluationResult, EngineLine } from "./stockfishEngine";
+import { Chess, type Square } from "chess.js";
 import { EngineScore } from "./moveQuality";
+
+/**
+ * Lichess cloud evaluation (only positions someone analysed deeply — mostly openings).
+ * Lichess scores are from White's point of view; EvaluationResult uses the side to
+ * move (like the UCI engine), so Black-to-move scores are negated here.
+ * Returns null when the position is unknown or the request fails / times out.
+ */
+/** Lichess writes castling as king-takes-rook (e1h1); the rest of the app uses e1g1 / e1c1. */
+function normalizeCastling(fen: string, moves: string[]): string[] {
+  let chess: Chess;
+  try { chess = new Chess(fen); } catch { return moves; }
+  const out: string[] = [];
+  for (let uci of moves) {
+    const from = uci.slice(0, 2) as Square, to = uci.slice(2, 4) as Square;
+    const piece = chess.get(from), target = chess.get(to);
+    if (piece?.type === "k" && target?.type === "r" && target.color === piece.color) {
+      uci = `${from}${to[0] > from[0] ? "g" : "c"}${from[1]}`;
+    }
+    try { chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }); } catch { break; }
+    out.push(uci);
+  }
+  return out;
+}
+
+export async function fetchCloudEval(fen: string, multiPv: number, timeoutMs: number): Promise<EvaluationResult | null> {
+  try {
+    const url = `https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=${multiPv}`;
+    const res = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "ChessVision/1.0" }, signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { depth?: number; pvs?: Array<{ moves?: string; cp?: number; mate?: number }> };
+    const pvs = data.pvs || [];
+    if (!pvs.length) return null;
+    const sign = fen.split(" ")[1] === "b" ? -1 : 1;
+    const scoreOf = (item: { cp?: number; mate?: number }): EngineScore =>
+      item.mate !== undefined ? { type: "mate", value: item.mate * sign } : { type: "cp", value: (item.cp ?? 0) * sign };
+    const depth = Number(data.depth || 0);
+    const lines: EngineLine[] = pvs.map((item, index) => ({
+      rank: index + 1,
+      score: scoreOf(item),
+      depth,
+      pv: normalizeCastling(fen, String(item.moves || "").split(/\s+/).filter(Boolean)),
+    }));
+    return { bestMoveUci: lines[0].pv[0] || "", score: lines[0].score, depth, pv: lines[0].pv, lines };
+  } catch {
+    return null;
+  }
+}
 
 export class CloudStockfishEngine {
   private cache = new Map<string, EvaluationResult>();
@@ -23,63 +71,10 @@ export class CloudStockfishEngine {
       return this.cache.get(cacheKey)!;
     }
 
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 1200);
-
-      const url = `https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=${multiPv}`;
-      const res = await fetch(url, {
-        headers: {
-          "Accept": "application/json",
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        },
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
-
-      if (res.ok) {
-        const data = (await res.json()) as any;
-        const pvs = data.pvs || [];
-        if (pvs.length > 0) {
-          const topPv = pvs[0];
-          const moves = String(topPv.moves || "").split(/\s+/).filter(Boolean);
-          const bestMoveUci = moves[0] || "";
-
-          let score: EngineScore = { type: "cp", value: 0 };
-          if (topPv.cp !== undefined) {
-            score = { type: "cp", value: topPv.cp };
-          } else if (topPv.mate !== undefined) {
-            score = { type: "mate", value: topPv.mate };
-          }
-
-          const lines: EngineLine[] = pvs.map((item: any, index: number) => {
-            const itemMoves = String(item.moves || "").split(/\s+/).filter(Boolean);
-            let itemScore: EngineScore = { type: "cp", value: 0 };
-            if (item.cp !== undefined) itemScore = { type: "cp", value: item.cp };
-            else if (item.mate !== undefined) itemScore = { type: "mate", value: item.mate };
-            return {
-              rank: index + 1,
-              score: itemScore,
-              depth: Number(data.depth || item.depth || depth),
-              pv: itemMoves,
-            };
-          });
-
-          const result: EvaluationResult = {
-            bestMoveUci,
-            score,
-            depth: Number(data.depth || topPv.depth || depth),
-            pv: moves,
-            lines,
-          };
-
-          this.cache.set(cacheKey, result);
-          return result;
-        }
-      }
-    } catch {
-      // Ignore network failure
+    const cloud = await fetchCloudEval(fen, multiPv, 1200);
+    if (cloud) {
+      this.cache.set(cacheKey, cloud);
+      return cloud;
     }
 
     // Fast light local fallback for uncached moves (light depth 10 = ~10ms, 0 fan noise, 100% accurate!)

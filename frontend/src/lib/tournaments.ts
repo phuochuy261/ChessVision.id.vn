@@ -77,6 +77,7 @@ export interface TournamentDetail extends TournamentSummary {
 
 export interface Viewer {
   isOwner: boolean;
+  isAdmin?: boolean;
   key: number | null;
   joined: boolean;
   withdrawn: boolean;

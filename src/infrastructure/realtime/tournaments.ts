@@ -27,7 +27,7 @@ import {
  * State is kept in memory and saved to the database (survives restarts).
  */
 
-export interface Identity { id: string; userId: string | null; name: string }
+export interface Identity { id: string; userId: string | null; name: string; isAdmin?: boolean }
 export interface TimeControl { initial: number; increment: number }
 export interface TournamentRef { id: string; name: string; round: number }
 
@@ -217,6 +217,7 @@ function viewer(t: Tournament, identity: Identity) {
   const me = t.players.find((p) => p.id === identity.id);
   return {
     isOwner: t.creatorId === identity.id,
+    isAdmin: Boolean(identity.isAdmin),
     key: me?.key ?? null,
     joined: Boolean(me && !me.withdrawn),
     withdrawn: Boolean(me?.withdrawn),
@@ -474,7 +475,7 @@ export function tournamentBlocking(identityId: string): string | null {
 export function attachTournamentSocket(socket: Socket, identity: Identity) {
   const find = (raw: any) => tournaments.get(String(raw?.id || ""));
   const isOwner = (t: Tournament) => t.creatorId === identity.id;
-  const hasAccess = (t: Tournament) => !t.passwordHash || isOwner(t) || t.unlocked.includes(identity.id) || t.players.some((p) => p.id === identity.id);
+  const hasAccess = (t: Tournament) => !t.passwordHash || isOwner(t) || Boolean(identity.isAdmin) || t.unlocked.includes(identity.id) || t.players.some((p) => p.id === identity.id);
 
   socket.on("tour:list", (_raw, ack) => {
     const list = [...tournaments.values()]
@@ -482,7 +483,7 @@ export function attachTournamentSocket(socket: Socket, identity: Identity) {
       .sort((a, b) => b.createdAt - a.createdAt)
       .slice(0, 150)
       .map((t) => ({ ...summary(t), isOwner: isOwner(t), joined: t.players.some((p) => p.id === identity.id && !p.withdrawn) }));
-    reply(ack, { ok: true, tournaments: list, serverNow: Date.now(), canCreate: Boolean(identity.userId) || GUEST_CREATE });
+    reply(ack, { ok: true, tournaments: list, serverNow: Date.now(), canCreate: Boolean(identity.userId) || GUEST_CREATE, isAdmin: Boolean(identity.isAdmin) });
   });
 
   socket.on("tour:create", async (raw, ack) => {
@@ -583,7 +584,7 @@ export function attachTournamentSocket(socket: Socket, identity: Identity) {
     socket.on(event, async (raw, ack) => {
       const t = find(raw);
       if (!t) return reply(ack, { ok: false, error: "Giải đấu không tồn tại" });
-      if (!isOwner(t)) return reply(ack, { ok: false, error: "Chỉ chủ giải mới làm được việc này" });
+      if (!isOwner(t) && !identity.isAdmin) return reply(ack, { ok: false, error: "Chỉ chủ giải mới làm được việc này" });
       const error = await handler(t, raw);
       if (error) return reply(ack, { ok: false, error });
       changed(t);
@@ -634,6 +635,26 @@ export function attachTournamentSocket(socket: Socket, identity: Identity) {
     t.status = "cancelled";
     t.notice = "Chủ giải đã hủy giải đấu";
     return null;
+  });
+
+  // Admin only: remove a tournament completely (also from the database and profiles).
+  socket.on("tour:delete", async (raw, ack) => {
+    const t = find(raw);
+    if (!t) return reply(ack, { ok: false, error: "Giải đấu không tồn tại" });
+    if (!identity.isAdmin) return reply(ack, { ok: false, error: "Chỉ admin mới xóa được giải" });
+    tournaments.delete(t.id);
+    const timer = saveTimers.get(t.id);
+    if (timer) clearTimeout(timer);
+    saveTimers.delete(t.id);
+    try {
+      await prisma.tournamentAward.deleteMany({ where: { tournamentId: t.id } });
+      await prisma.tournament.deleteMany({ where: { id: t.id } });
+    } catch (err) {
+      console.error("Deleting tournament failed:", (err as Error).message);
+    }
+    io?.to(`tour:${t.id}`).emit("tour:deleted", { id: t.id });
+    io?.emit("tour:list-changed");
+    reply(ack, { ok: true });
   });
 
   ownerAction("tour:kick", (t, raw) => {

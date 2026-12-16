@@ -6,6 +6,7 @@ import { NotFoundError } from "../../domain/errors/AppError";
 import gameRoutes from "./routes/gameRoutes";
 import authRoutes from "./routes/authRoutes";
 import userRoutes from "./routes/userRoutes";
+import puzzleRoutes from "./routes/puzzleRoutes";
 
 dotenv.config();
 
@@ -36,6 +37,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use("/api/auth", authRoutes);
 app.use("/api/games", gameRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/puzzles", puzzleRoutes);
 
 app.get("/health", (req: Request, res: Response) => {
   res.status(200).json({
