@@ -69,8 +69,13 @@ export default function SettingsPage() {
       <div className="mt-5 divide-y divide-white/[0.06] rounded-xl border border-white/10">
         <label className="flex cursor-pointer items-center justify-between gap-4 p-4">
           <span><span className="flex items-center gap-2 text-sm font-semibold text-white">{prefs.sound ? <Volume2 size={16}/> : <VolumeX size={16}/>}Âm thanh</span><span className="mt-0.5 block text-xs text-[#888]">Tiếng đi quân, ăn quân, chiếu, nhập thành, hết giờ.</span></span>
-          <span className="flex items-center gap-3"><button type="button" onClick={(e) => { e.preventDefault(); playSound('capture', true); }} className="rounded-lg border border-white/10 px-2.5 py-1 text-xs text-[#bbb] hover:bg-white/[0.06]">Nghe thử</button><input type="checkbox" className="h-5 w-5 accent-[#7FA650]" checked={prefs.sound} onChange={(e) => setBoardPrefs({ sound: e.target.checked })}/></span>
+          <span className="flex items-center gap-3"><input type="checkbox" className="h-5 w-5 accent-[#7FA650]" checked={prefs.sound} onChange={(e) => setBoardPrefs({ sound: e.target.checked })}/></span>
         </label>
+          <div className="flex flex-wrap gap-2 px-4 py-3">
+            {([['move', 'self', 'Mình đi'], ['move', 'opponent', 'Đối thủ đi'], ['premove', 'self', 'Đi trước'], ['capture', 'self', 'Ăn quân'], ['check', 'self', 'Chiếu'], ['checkmate', 'self', 'Chiếu hết'], ['start', 'self', 'Bắt đầu'], ['end', 'self', 'Kết thúc'], ['warning', 'self', 'Bỏ vua']] as const).map(([kind, side, label]) => (
+              <button key={label} type="button" onClick={() => playSound(kind, true, side)} className="rounded-lg border border-white/10 px-2.5 py-1 text-xs text-[#bbb] hover:bg-white/[0.06]">▶ {label}</button>
+            ))}
+          </div>
         <label className="flex cursor-pointer items-center justify-between gap-4 p-4">
           <span><span className="text-sm font-semibold text-white">Premove (đi trước)</span><span className="mt-0.5 block text-xs text-[#888]">Khi chơi online, đặt sẵn nước đi trong lượt đối thủ; nước đi tự thực hiện ngay khi đến lượt bạn. Chuột phải để hủy.</span></span>
           <input type="checkbox" className="h-5 w-5 accent-[#7FA650]" checked={prefs.premove} onChange={(e) => setBoardPrefs({ premove: e.target.checked })}/>

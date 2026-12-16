@@ -11,7 +11,8 @@ import { requiresPromotion, type PendingPromotion, type PromotionPiece } from '.
 import { canClickWith, canDragWith, useBoardPrefs } from '../lib/boardPrefs';
 import { addMoveHints, PREMOVE_STYLE, SELECTED_STYLE } from '../lib/moveHints';
 import { applyPremoves, boardFromFen, MAX_PREMOVES, premoveDestinations, resolvePremove, toPositionObject, type Premove } from '../lib/premove';
-import { playMoveSound, playSound } from '../lib/sound';
+import { endedByMate, playMoveSound, playSound } from '../lib/sound';
+import { useKingWarning } from '../lib/kingWarning';
 import { Chess960Game } from '../lib/chess960';
 import { formatClock, formatTimeControl, request, speedOf, useOnline, type Color, type OnlineSeat, type OnlineState } from '../lib/online';
 
@@ -105,6 +106,7 @@ export default function OnlineGame() {
   const canPlay = Boolean(state && myColor && state.status === 'playing');
   const premoveMode = canPlay && !myTurn && prefs.premove;
   const ownSoundAt = useRef<number | null>(null);
+  const kingWarning = useKingWarning();
   // The board as it will look after the queued premoves (what the player sees and premoves from).
   const virtualBoard = useMemo(() => applyPremoves(boardFromFen(fen), premoves), [fen, premoves]);
 
@@ -137,7 +139,11 @@ export default function OnlineGame() {
       const piece = chess.get(from as Square);
       if (!piece || piece.color !== myColor) return 'none';
       const legal = chess.moves({ square: from as Square, verbose: true }).some((move) => move.to === to);
-      if (!legal) return 'none';
+      if (!legal) {
+        // Moved another piece while in check (or a pinned one): flash the king like Chess.com.
+        if (kingWarning.check(fen, from, to)) setSelected(null);
+        return 'none';
+      }
       if (requiresPromotion(piece, to)) {
         setPendingPromotion({ from, to, color: piece.color });
         return 'premove';
@@ -183,10 +189,10 @@ export default function OnlineGame() {
     if (soundCount.current === null) {
       if (state.status === 'playing' && count === 0) playSound('start');
     } else if (count > soundCount.current && ownSoundAt.current !== count) {
-      playMoveSound(state.moves[count - 1]);
+      playMoveSound(state.moves[count - 1], 'opponent');
     }
     soundCount.current = count;
-    if (lastStatus.current === 'playing' && state.status === 'ended') window.setTimeout(() => playSound('end'), 200);
+    if (lastStatus.current === 'playing' && state.status === 'ended' && !endedByMate(state.moves[count - 1])) window.setTimeout(() => playSound('end'), 200);
     lastStatus.current = state.status;
   }, [state]);
   useEffect(() => {
@@ -243,8 +249,9 @@ export default function OnlineGame() {
         styles[square] = { ...styles[square], backgroundImage: 'radial-gradient(circle, rgba(0,0,0,.24) 22%, transparent 24%)' };
       }
     }
+    for (const [square, style] of Object.entries(kingWarning.styles)) styles[square] = { ...styles[square], ...style };
     return styles;
-  }, [chess, selected, state?.lastMove, optimisticFen, premoves, myTurn, premoveMode, virtualBoard]);
+  }, [chess, selected, state?.lastMove, optimisticFen, premoves, myTurn, premoveMode, virtualBoard, kingWarning.styles]);
 
   const drawAction = (action: 'offer' | 'accept' | 'decline') => void request('game:draw', { gameId, action });
   const resign = async () => { setConfirmResign(false); await request('game:resign', { gameId }); };

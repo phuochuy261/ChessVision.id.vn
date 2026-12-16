@@ -11,7 +11,8 @@ import { useEngine } from '../context/EngineContext';
 import { canClickWith, canDragWith, useBoardPrefs } from '../lib/boardPrefs';
 import { addMoveHints, PREMOVE_STYLE, SELECTED_STYLE } from '../lib/moveHints';
 import { applyPremoves, boardFromFen, MAX_PREMOVES, premoveDestinations, resolvePremove, toPositionObject, type Premove } from '../lib/premove';
-import { playMoveSound, playSound } from '../lib/sound';
+import { endedByMate, playMoveSound, playSound, type MoveSide } from '../lib/sound';
+import { useKingWarning } from '../lib/kingWarning';
 
 type Mode = 'computer' | 'practice' | 'two-player';
 
@@ -91,6 +92,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
   // Vs computer the player is White: while Stockfish (Black) is to move, moves are queued as premoves.
   const premoveMode = mode === 'computer' && !setupMode && !pendingPromotion && boardPrefs.premove && fen.split(' ')[1] === 'b' && !chessRef.current.isGameOver();
   const virtualBoard = useMemo(() => applyPremoves(boardFromFen(fen), premoves), [fen, premoves]);
+  const kingWarning = useKingWarning();
   const queuePremove = (from: string, to: string) => {
     if (!premoveMode || from === to || virtualBoard[from]?.color !== 'w' || premoves.length >= MAX_PREMOVES) return false;
     if (!premoveDestinations(virtualBoard, from).includes(to)) return false;
@@ -109,9 +111,9 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
     return ending;
   };
 
-  const commitMove = (move: { from: string; to: string; promotion?: string; san: string }) => {
+  const commitMove = (move: { from: string; to: string; promotion?: string; san: string }, side: MoveSide = 'self') => {
     const entry: TimelineMove = { uci: `${move.from}${move.to}${move.promotion || ''}`, san: move.san };
-    playMoveSound(move.san);
+    playMoveSound(move.san, side);
     setSelectedSquare(null);
     const next = [...timelineRef.current.slice(0, timelineIndexRef.current), entry];
     timelineRef.current = next;
@@ -193,8 +195,8 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
       const uci = responseData.bestMoveUci as string;
       if (!uci || chessRef.current.fen() !== positionFen) return;
       const move = chessRef.current.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' });
-      if (move) commitMove(move);
-      if (updatePosition()) window.setTimeout(() => playSound('end'), 250);
+      if (move) commitMove(move, 'opponent');
+      if (updatePosition() && !endedByMate(move?.san)) window.setTimeout(() => playSound('end'), 250);
     } catch {
       // Network hiccup or engine busy: try again a couple of times instead of freezing.
       if (attempt < 2 && chessRef.current.fen() === positionFen) {
@@ -230,6 +232,11 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
         return true;
       }
 
+      if (!chess.moves({ square: sourceSquare as Square, verbose: true }).some((m) => m.to === targetSquare)) {
+        // Ignored a check (or moved a pinned piece): flash the king red three times.
+        kingWarning.check(chess.fen(), sourceSquare, targetSquare);
+        return false;
+      }
       const move = chess.move({ from: sourceSquare, to: targetSquare });
       if (!move) return false;
       finishPlayerMove(move);
@@ -261,11 +268,16 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
         onPieceDrop({ sourceSquare: from, targetSquare: square });
         return;
       }
+      if (!premoveMode && canMovePieceOn(selectedSquare) && kingWarning.check(chessRef.current.fen(), selectedSquare, square)) {
+        setSelectedSquare(null);
+        return;
+      }
     }
     setSelectedSquare(selectedSquare !== square && canMovePieceOn(square) ? square : null);
   };
 
   const lastPlayed = timeline[timelineIndex - 1];
+  const kingWarningStyles = kingWarning.styles;
   const playSquareStyles = useMemo(() => {
     const styles: Record<string, CSSProperties> = {};
     if (lastPlayed) {
@@ -290,8 +302,10 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
       }
       return styles;
     }
-    return addMoveHints(styles, chess, selectedSquare);
-  }, [fen, lastPlayed, selectedSquare, premoves, premoveMode, virtualBoard]);
+    addMoveHints(styles, chess, selectedSquare);
+    for (const [square, style] of Object.entries(kingWarningStyles)) styles[square] = { ...styles[square], ...style };
+    return styles;
+  }, [fen, lastPlayed, selectedSquare, premoves, premoveMode, virtualBoard, kingWarningStyles]);
 
   // Stockfish has replied: play the first premove if it is legal now, otherwise drop the whole queue.
   useEffect(() => {
@@ -312,7 +326,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
     const chess = chessRef.current;
     commitMove(move);
     const ending = updatePosition();
-    if (ending) window.setTimeout(() => playSound('end'), 250);
+    if (ending && !endedByMate(move.san)) window.setTimeout(() => playSound('end'), 250);
     if (mode === 'two-player' && autoFlip) {
       setBoardOrientation(chess.turn() === 'w' ? 'white' : 'black');
     } else if (!ending && mode === 'computer' && chess.turn() === 'b') {
@@ -350,6 +364,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
     setThinking(false);
     setBoardOrientation('white');
     updatePosition();
+    playSound('start');
   };
 
   useEffect(() => {

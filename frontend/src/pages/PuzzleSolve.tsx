@@ -7,6 +7,7 @@ import { api, getErrorMessage } from '../lib/api';
 import { Button } from '../components/ui/Button';
 import { loadSolved, markSolved, type PuzzleSummary } from '../lib/puzzles';
 import { playMoveSound, playSound } from '../lib/sound';
+import { useKingWarning } from '../lib/kingWarning';
 import { usePageMeta } from '../lib/seo';
 
 type Status = 'loading' | 'playing' | 'checking' | 'solved' | 'wrong' | 'error';
@@ -25,6 +26,7 @@ export default function PuzzleSolve() {
   const [hint, setHint] = useState<Arrow | null>(null);
   const [ids, setIds] = useState<string[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const kingWarning = useKingWarning();
   const checkpoint = useRef<{ fen: string; movesMade: number; sans: string[] } | null>(null);
   const reported = useRef(false);
   const failedOnce = useRef(false);
@@ -60,7 +62,7 @@ export default function PuzzleSolve() {
     if (!puzzle || !myTurn) return false;
     const chess = new Chess(fen);
     let move;
-    try { move = chess.move({ from, to, promotion: 'q' }); } catch { return false; }
+    try { move = chess.move({ from, to, promotion: 'q' }); } catch { if (kingWarning.check(fen, from, to)) setSelected(null); return false; }
     const uci = `${move.from}${move.to}${move.promotion || ''}`;
     checkpoint.current = { fen, movesMade, sans };
     playMoveSound(move.san);
@@ -71,7 +73,7 @@ export default function PuzzleSolve() {
       const data = res.data.data as { result: 'solved' | 'wrong' | 'continue'; reason?: string; reply?: string; replySan?: string; fen?: string };
       if (data.result === 'solved') {
         setStatus('solved'); setMessage('Chiếu hết! Bạn đã giải xong câu đố.');
-        playSound('end');
+        if (!move.san.includes('#')) playSound('end');
         markSolved(id);
         report(!failedOnce.current);
       } else if (data.result === 'wrong') {
@@ -80,7 +82,7 @@ export default function PuzzleSolve() {
         setStatus('wrong'); setMessage(data.reason || 'Chưa đúng');
       } else {
         window.setTimeout(() => {
-          playMoveSound(data.replySan || '');
+          playMoveSound(data.replySan || '', 'opponent');
           setFen(data.fen!); setLastMove([data.reply!.slice(0, 2), data.reply!.slice(2, 4)]);
           setSans((list) => [...list, data.replySan || '']);
           setMovesMade((n) => n + 1);
@@ -149,6 +151,8 @@ export default function PuzzleSolve() {
     styles[selected] = { backgroundColor: 'rgba(127,166,80,0.55)' };
     for (const m of new Chess(fen).moves({ square: selected as never, verbose: true })) styles[m.to] = { ...styles[m.to], backgroundImage: 'radial-gradient(circle, rgba(0,0,0,.22) 22%, transparent 24%)' };
   }
+
+  for (const [square, style] of Object.entries(kingWarning.styles)) styles[square] = { ...styles[square], ...style };
 
   if (status === 'error') return <div className="mx-auto max-w-md py-16 text-center text-sm text-[#ef8d89]">{message}<div className="mt-4"><Button onClick={() => navigate('/puzzles')}>Về danh sách</Button></div></div>;
 

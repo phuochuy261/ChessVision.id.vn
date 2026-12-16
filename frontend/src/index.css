@@ -272,3 +272,8 @@ button:not(:disabled):active, [role="button"]:active { transform: scale(.975); }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-border-dark);
 }
+
+/* King left in check: the king's square blinks red 3 times (two names so a
+   repeated warning restarts the animation). */
+@keyframes king-warning-0 { 0%, 100% { box-shadow: inset 0 0 0 0 transparent; background-color: transparent; } 50% { box-shadow: inset 0 0 0 4px #ff3b30; background-color: rgba(235, 50, 40, 0.78); } }
+@keyframes king-warning-1 { 0%, 100% { box-shadow: inset 0 0 0 0 transparent; background-color: transparent; } 50% { box-shadow: inset 0 0 0 4px #ff3b30; background-color: rgba(235, 50, 40, 0.78); } }
