@@ -220,7 +220,7 @@ export default function Openings() {
   return (
     <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)_340px]">
       {/* Opening list */}
-      <aside className="order-2 max-h-[80vh] overflow-y-auto rounded-2xl border border-white/10 bg-bg-card p-3 lg:order-1">
+      <aside className="order-3 max-h-[60vh] overflow-y-auto rounded-2xl border border-white/10 bg-bg-card p-3 lg:order-1 lg:max-h-[80vh]">
         <div className="mb-2 flex items-center gap-2 px-1"><BookOpen size={18} className="text-brand-primary" /><h1 className="font-bold">Học khai cuộc</h1></div>
         <p className="mb-2 px-1 text-xs text-[#888]">{OPENINGS.length} khai cuộc · {TOTAL_LINES} biến · đã thuộc {progress.size}</p>
         <label className="mb-3 flex items-center gap-2 rounded-lg border border-white/10 bg-bg-dark px-2">
@@ -286,7 +286,7 @@ export default function Openings() {
       </section>
 
       {/* Line panel */}
-      <aside className="order-3 space-y-3">
+      <aside className="order-2 space-y-3 lg:order-3">
         <div className="rounded-2xl border border-white/10 bg-bg-card p-4">
           <div className="text-[11px] text-[#888]">{opening.eco}</div>
           <h2 className="text-lg font-bold">{opening.name}</h2>

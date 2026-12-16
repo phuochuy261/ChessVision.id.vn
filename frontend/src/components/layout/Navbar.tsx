@@ -1,4 +1,4 @@
-import { LogIn, Menu, MessageCircle, Moon, Settings, Sun, Swords } from 'lucide-react';
+import { LogIn, MessageCircle, Search, Moon, Settings, Sun, Swords } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -6,7 +6,7 @@ import { FullscreenIconButton } from './Fullscreen';
 import LiveStats from '../ui/LiveStats';
 import { useUnreadMessages } from '../../lib/useUnreadMessages';
 
-export default function Navbar({ onMenuClick, minimal = false }: { onMenuClick: () => void; minimal?: boolean }) {
+export default function Navbar({ minimal = false }: { onMenuClick?: () => void; minimal?: boolean }) {
   const { user, isGuest, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
@@ -16,7 +16,6 @@ export default function Navbar({ onMenuClick, minimal = false }: { onMenuClick: 
   const onOnline = location.pathname.startsWith('/online');
   return (
     <header className="fixed inset-x-0 top-0 z-50 flex h-14 items-center gap-3 border-b border-white/[0.07] bg-bg-dark/95 px-3 backdrop-blur lg:px-4">
-      {!minimal && <button type="button" onClick={onMenuClick} aria-label="Mở menu" className="rounded-md p-2 text-[#b5b5b5] transition hover:bg-white/[0.06] hover:text-white lg:hidden"><Menu size={20}/></button>}
       <Link to="/dashboard" title="Về trang tổng quan" className="flex shrink-0 items-center gap-2.5">
         <div className="grid h-8 w-8 place-items-center rounded-md bg-brand-primary text-base font-black text-[#151515]">C</div>
         <span className="hidden text-[15px] font-bold tracking-tight text-white sm:inline">ChessVision</span>
@@ -25,6 +24,10 @@ export default function Navbar({ onMenuClick, minimal = false }: { onMenuClick: 
       {!minimal && <>
         <div className="mx-2 hidden h-5 w-px bg-white/10 md:block" />
         <LiveStats compact className="hidden md:flex" />
+        <button type="button" onClick={() => window.dispatchEvent(new Event('open-command-palette'))} title="Đi tới trang (Ctrl+K)"
+          className="ml-3 hidden h-8 w-56 items-center gap-2 rounded-md border border-white/[0.08] bg-white/[0.03] px-2.5 text-xs text-[#777] transition hover:border-white/20 hover:text-[#aaa] lg:flex">
+          <Search size={14}/> Đi tới trang…<kbd className="ml-auto rounded border border-white/10 px-1 text-[10px]">Ctrl K</kbd>
+        </button>
       </>}
 
       <div className="ml-auto flex items-center gap-1 sm:gap-1.5">

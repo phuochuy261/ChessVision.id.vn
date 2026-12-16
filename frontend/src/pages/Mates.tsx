@@ -109,7 +109,7 @@ export default function Mates() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)_340px]">
-      <aside className="order-2 space-y-1.5 rounded-2xl border border-white/10 bg-bg-card p-3 lg:order-1">
+      <aside className="order-3 space-y-1.5 rounded-2xl border border-white/10 bg-bg-card p-3 lg:order-1">
         <button onClick={() => navigate('/puzzles')} className="mb-1 flex items-center gap-1 text-xs font-semibold text-[#999] hover:text-white"><ArrowLeft size={14} /> Câu đố chiếu hết</button>
         <div className="flex items-center gap-2 px-1"><Crown size={18} className="text-brand-primary" /><h1 className="font-bold">Chiếu hết cơ bản</h1></div>
         <p className="px-1 pb-1 text-xs text-[#888]">Đã thành thạo {done.size}/{MATE_LESSONS.length} bài</p>
@@ -151,7 +151,7 @@ export default function Mates() {
         </div>
       </section>
 
-      <aside className="order-3 space-y-3">
+      <aside className="order-2 space-y-3 lg:order-3">
         <div className="rounded-2xl border border-white/10 bg-bg-card p-4">
           <div className="text-[11px] text-[#888]">{lesson.pieces} · {lesson.difficulty}</div>
           <h2 className="text-lg font-bold">{lesson.name}</h2>

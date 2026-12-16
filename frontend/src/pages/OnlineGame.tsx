@@ -110,6 +110,27 @@ export default function OnlineGame() {
     return () => { document.title = original; };
   }, [myTurn, state?.status, state?.result]);
 
+  // Phones: keep the screen on during a game, and buzz briefly when it becomes your turn.
+  const playing = state?.status === 'playing';
+  useEffect(() => {
+    if (!playing || !('wakeLock' in navigator)) return;
+    let lock: { release: () => Promise<void> } | null = null;
+    let stopped = false;
+    const acquire = () => {
+      if (document.visibilityState !== 'visible') return;
+      (navigator as Navigator & { wakeLock: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock
+        .request('screen').then((l) => { if (stopped) void l.release(); else lock = l; }).catch(() => undefined);
+    };
+    acquire();
+    document.addEventListener('visibilitychange', acquire);
+    return () => { stopped = true; document.removeEventListener('visibilitychange', acquire); void lock?.release().catch(() => undefined); };
+  }, [playing]);
+  const wasMyTurn = useRef(myTurn);
+  useEffect(() => {
+    if (myTurn && !wasMyTurn.current && (state?.moves.length ?? 0) > 0 && window.matchMedia('(pointer: coarse)').matches) navigator.vibrate?.(35);
+    wasMyTurn.current = myTurn;
+  }, [myTurn, state?.moves.length]);
+
   const clockMs = (color: Color) => {
     if (!state) return 0;
     const base = color === 'w' ? state.clock.whiteMs : state.clock.blackMs;

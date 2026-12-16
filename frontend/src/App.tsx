@@ -38,6 +38,7 @@ const OnlineGame = lazyPage(() => import('./pages/OnlineGame'));
 const SettingsPage = lazyPage(() => import('./pages/Settings'));
 const Contact = lazyPage(() => import('./pages/Contact'));
 const Guide = lazyPage(() => import('./pages/Guide'));
+const Learn = lazyPage(() => import('./pages/Learn'));
 const Tournaments = lazyPage(() => import('./pages/Tournaments'));
 const TournamentDetail = lazyPage(() => import('./pages/TournamentDetail'));
 const Profile = lazyPage(() => import('./pages/Profile'));
@@ -116,6 +117,7 @@ function App() {
           <Route path="/online/game/:gameId" element={<ProtectedRoute><AppShell><OnlineGame /></AppShell></ProtectedRoute>} />
           <Route path="/tournaments" element={<ProtectedRoute publicPage><AppShell><Tournaments /></AppShell></ProtectedRoute>} />
           <Route path="/tournaments/:id" element={<ProtectedRoute publicPage><AppShell><TournamentDetail /></AppShell></ProtectedRoute>} />
+          <Route path="/learn" element={<ProtectedRoute publicPage><AppShell><Learn /></AppShell></ProtectedRoute>} />
           <Route path="/openings" element={<ProtectedRoute publicPage><AppShell><Openings /></AppShell></ProtectedRoute>} />
           <Route path="/puzzles" element={<ProtectedRoute publicPage><AppShell><Puzzles /></AppShell></ProtectedRoute>} />
           <Route path="/mates" element={<ProtectedRoute publicPage><AppShell><Mates /></AppShell></ProtectedRoute>} />

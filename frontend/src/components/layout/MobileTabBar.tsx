@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Globe, LayoutDashboard, Menu, Puzzle, Swords, Trophy } from 'lucide-react';
+import { Bot, Globe, GraduationCap, LayoutDashboard, Menu, Swords } from 'lucide-react';
 import { useActiveGameStatus } from '../../context/ActiveGameContext';
 
 /** Bottom navigation on phones: the main places within thumb reach. */
@@ -12,8 +12,8 @@ export default function MobileTabBar({ onMore }: { onMore: () => void }) {
     game
       ? { label: 'Trận đấu', icon: Swords, to: `/online/game/${game.gameId}`, match: (p: string) => p.startsWith('/online/game'), live: true }
       : { label: 'Chơi', icon: Globe, to: '/online', match: (p: string) => p.startsWith('/online') },
-    { label: 'Câu đố', icon: Puzzle, to: '/puzzles', match: (p: string) => p.startsWith('/puzzles') },
-    { label: 'Giải đấu', icon: Trophy, to: '/tournaments', match: (p: string) => p.startsWith('/tournaments') },
+    { label: 'Với máy', icon: Bot, to: '/play/computer', match: (p: string) => p.startsWith('/play/') },
+    { label: 'Học', icon: GraduationCap, to: '/learn', match: (p: string) => p === '/learn' || p.startsWith('/puzzles') || p === '/openings' || p === '/mates' },
   ];
   return (
     <nav aria-label="Điều hướng nhanh" className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.08] bg-bg-dark/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden">

@@ -190,7 +190,7 @@ export default function ResizableBoard({
         onPointerCancel={endDrag}
         onDoubleClick={reset}
         onKeyDown={onKeyDown}
-        className={`group absolute -bottom-1 -right-1 z-30 grid h-6 w-6 cursor-nwse-resize place-items-center rounded-br-lg outline-none transition focus-visible:ring-2 focus-visible:ring-brand-primary ${dragging ? 'opacity-100' : 'opacity-60 hover:opacity-100'}`}
+        className={`group absolute -bottom-1 -right-1 z-30 grid h-6 w-6 [@media(pointer:coarse)]:hidden cursor-nwse-resize place-items-center rounded-br-lg outline-none transition focus-visible:ring-2 focus-visible:ring-brand-primary ${dragging ? 'opacity-100' : 'opacity-60 hover:opacity-100'}`}
       >
         <svg viewBox="0 0 12 12" className="h-3.5 w-3.5 text-white drop-shadow-[0_1px_1px_rgba(0,0,0,.8)]" aria-hidden>
           <path d="M11 3 3 11M11 7 7 11M11 11h0" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />

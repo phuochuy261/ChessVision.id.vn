@@ -450,3 +450,11 @@ html:not([data-theme="light"]) { color-scheme: dark; }
 select option, select optgroup { background-color: var(--color-bg-panel); color: #f1f1f1; }
 html[data-skin^="glass"] select option, html[data-skin^="glass"] select optgroup { background-color: #15172a; color: #f1f1f1; }
 html[data-theme="light"] select option, html[data-theme="light"] select optgroup { background-color: #ffffff; color: #20251f; }
+
+/* ------------------------------ Phones ------------------------------ */
+/* iOS zooms into any field under 16px when it gets focus; keep fields at 16px on touch screens. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select { font-size: 16px !important; }
+}
+/* No grey flash on tap, no double-tap zoom delay on controls. */
+button, a, [role="button"] { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
