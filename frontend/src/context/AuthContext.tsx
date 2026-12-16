@@ -9,7 +9,7 @@ interface AuthContextValue {
   isGuest: boolean;
   continueAsGuest: () => void;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
+  register: (name: string, email: string, password: string, username: string) => Promise<void>;
   logout: () => void;
   refreshMe: () => Promise<void>;
   updateLocalUser: (user: User) => void;
@@ -112,9 +112,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const register = useCallback(
-    async (name: string, email: string, password: string) => {
+    async (name: string, email: string, password: string, username: string) => {
       try {
-        const res = await api.post('/api/auth/register', { name, email, password });
+        const res = await api.post('/api/auth/register', { name, email, password, username });
         const { token: nextToken, user: nextUser } = res.data.data;
         persist(nextToken, nextUser);
       } catch (err) {

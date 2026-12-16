@@ -7,6 +7,7 @@ export default function Register() {
   const navigate = useNavigate();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
@@ -28,10 +29,14 @@ export default function Register() {
       setError('Mật khẩu phải có ít nhất 6 ký tự');
       return;
     }
+    if (!/^[a-z0-9._]{3,20}$/.test(username)) {
+      setError('Tên đăng nhập gồm 3–20 ký tự: chữ không dấu, số, dấu chấm hoặc gạch dưới');
+      return;
+    }
 
     setSubmitting(true);
     try {
-      await register(name, email, password);
+      await register(name, email, password, username);
       navigate('/dashboard');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Đăng ký thất bại');
@@ -67,6 +72,25 @@ export default function Register() {
               placeholder="Nguyễn Văn A"
               required
             />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-300 mb-1">Tên đăng nhập</label>
+            <input
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s/g, ''))}
+              className="w-full px-4 py-2.5 bg-bg-panel-light border border-border-dark rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-brand-primary transition-colors"
+              placeholder="vd: huy2601"
+              required
+              minLength={3}
+              maxLength={20}
+              pattern="[a-z0-9._]{3,20}"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            <p className="mt-1 text-xs text-gray-500">Dùng để đăng nhập thay cho email. 3–20 ký tự: chữ không dấu, số, dấu chấm, gạch dưới.</p>
           </div>
 
           <div>

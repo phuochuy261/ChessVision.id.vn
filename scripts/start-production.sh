@@ -19,5 +19,6 @@ if [ ! -f "$MODEL_PATH" ] && [ -n "$DOWNLOAD_URL" ]; then
   curl --fail --location --retry 3 "$DOWNLOAD_URL" --output "$MODEL_PATH"
 fi
 
+./node_modules/.bin/prisma db execute --file prisma/pre-push.sql --schema prisma/schema.prisma
 ./node_modules/.bin/prisma db push --skip-generate
 exec node dist/index.js

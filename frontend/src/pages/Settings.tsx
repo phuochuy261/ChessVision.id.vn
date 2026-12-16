@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Crown, LockKeyhole, Moon, MousePointerClick, Move, Save, Sun, UserRound, Volume2, VolumeX, Zap } from 'lucide-react';
+import { AtSign, Crown, LockKeyhole, Moon, MousePointerClick, Move, Save, Sun, UserRound, Volume2, VolumeX, Zap } from 'lucide-react';
 import { resetBoardSizes, setBoardPrefs, useBoardPrefs, type MoveMode } from '../lib/boardPrefs';
 import { playSound } from '../lib/sound';
 import { api, getErrorMessage } from '../lib/api';
@@ -20,6 +20,16 @@ export default function SettingsPage() {
   const [profileMessage, setProfileMessage] = useState('');
   const [passwordMessage, setPasswordMessage] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
+  const [username, setUsername] = useState('');
+  const [usernameMessage, setUsernameMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [savingUsername, setSavingUsername] = useState(false);
+  useEffect(() => { setUsername(user?.username || ''); }, [user?.username]);
+  const saveUsername = async (event: React.FormEvent) => {
+    event.preventDefault(); setUsernameMessage(null); setSavingUsername(true);
+    try { const response = await api.patch('/api/auth/username', { username }); updateLocalUser(response.data.data.user); setUsernameMessage({ ok: true, text: 'Đã lưu. Từ giờ bạn có thể đăng nhập bằng tên này.' }); }
+    catch (error) { setUsernameMessage({ ok: false, text: getErrorMessage(error, 'Không thể lưu tên đăng nhập') }); }
+    finally { setSavingUsername(false); }
+  };
   const [savingPassword, setSavingPassword] = useState(false);
   useEffect(() => { setName(user?.name || ''); setAvatarUrl(user?.avatarUrl || ''); }, [user]);
 
@@ -74,6 +84,11 @@ export default function SettingsPage() {
     {!user && <section className={`${panel} flex flex-col justify-between gap-3 sm:flex-row sm:items-center`}><div><h2 className="font-bold text-white">Tài khoản</h2><p className="mt-1 text-xs text-[#888]">Đăng nhập để đổi tên hiển thị, mật khẩu và lưu lịch sử ván đấu.</p></div><Link to="/login" className="rounded-xl bg-[#7FA650] px-4 py-2.5 text-center text-sm font-bold text-[#171717]">Đăng nhập / Đăng ký</Link></section>}
     {user && <section className={panel}><div className="mb-5 flex items-center gap-3"><UserRound className="text-[#9fc47a]"/><div><h2 className="font-bold text-white">Thông tin cá nhân</h2><p className="text-xs text-[#888]">Email không thể thay đổi tại đây.</p></div></div>
       <form onSubmit={saveProfile} className="grid gap-4 sm:grid-cols-2"><label className="text-sm text-[#bbb]">Tên hiển thị<input value={name} onChange={e => setName(e.target.value)} minLength={2} maxLength={80} required className={input}/></label><label className="text-sm text-[#bbb]">Email<input value={user?.email || ''} disabled className={`${input} opacity-60`}/></label><label className="text-sm text-[#bbb] sm:col-span-2">URL ảnh đại diện<input value={avatarUrl} onChange={e => setAvatarUrl(e.target.value)} maxLength={500} placeholder="https://..." className={input}/></label><div className="flex items-center justify-between gap-3 sm:col-span-2"> <span className="text-xs text-[#9fc47a]">{profileMessage}</span><button disabled={savingProfile} className="inline-flex items-center gap-2 rounded-xl bg-[#7FA650] px-4 py-2.5 text-sm font-bold text-[#171717] disabled:opacity-60"><Save size={16}/>{savingProfile ? 'Đang lưu...' : 'Lưu thay đổi'}</button></div></form>
+    </section>}
+    {user && <section className={panel}><div className="mb-5 flex items-center gap-3"><AtSign className="text-[#9fc47a]"/><div><h2 className="font-bold text-white">Tên đăng nhập</h2><p className="text-xs text-[#888]">{user.username ? 'Đăng nhập bằng tên này hoặc bằng email đều được.' : 'Bạn chưa có tên đăng nhập — đặt một tên để đăng nhập nhanh hơn thay vì gõ email.'}</p></div></div>
+      <form onSubmit={saveUsername} className="flex flex-col gap-3 sm:flex-row sm:items-end"><label className="flex-1 text-sm text-[#bbb]">Tên đăng nhập<input value={username} onChange={e => setUsername(e.target.value.toLowerCase().replace(/\s/g, ''))} minLength={3} maxLength={20} pattern="[a-z0-9._]{3,20}" required placeholder="vd: huy2601" autoComplete="username" autoCapitalize="none" spellCheck={false} className={input}/></label><button disabled={savingUsername || username === (user.username || '')} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#7FA650] px-4 py-2.5 text-sm font-bold text-[#171717] disabled:opacity-60"><Save size={16}/>{savingUsername ? 'Đang lưu...' : user.username ? 'Đổi tên' : 'Đặt tên'}</button></form>
+      <p className="mt-2 text-xs text-[#777]">3–20 ký tự: chữ không dấu, số, dấu chấm hoặc gạch dưới.</p>
+      {usernameMessage && <p className={`mt-2 text-xs ${usernameMessage.ok ? 'text-[#9fc47a]' : 'text-[#ef8d89]'}`}>{usernameMessage.text}</p>}
     </section>}
     {user && <section className={panel}><div className="mb-5 flex items-center gap-3"><LockKeyhole className="text-[#9fc47a]"/><div><h2 className="font-bold text-white">Đổi mật khẩu</h2><p className="text-xs text-[#888]">Bạn cần nhập đúng mật khẩu hiện tại.</p></div></div>
       <form onSubmit={changePassword} className="space-y-4"><label className="block text-sm text-[#bbb]">Mật khẩu hiện tại<input type="password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} required autoComplete="current-password" className={input}/></label><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm text-[#bbb]">Mật khẩu mới<input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} required minLength={6} autoComplete="new-password" className={input}/></label><label className="text-sm text-[#bbb]">Nhập lại mật khẩu mới<input type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} required minLength={6} autoComplete="new-password" className={input}/></label></div><div className="flex items-center justify-between gap-3"><span className="text-xs text-[#9fc47a]">{passwordMessage}</span><button disabled={savingPassword} className="rounded-xl border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm font-bold text-white hover:bg-white/10 disabled:opacity-60">{savingPassword ? 'Đang đổi...' : 'Đổi mật khẩu'}</button></div></form>

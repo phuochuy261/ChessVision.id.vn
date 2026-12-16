@@ -58,17 +58,19 @@ export default function Login() {
           )}
 
           <div>
-            <label htmlFor="login-email" className="block text-sm font-medium text-gray-300 mb-2">Email</label>
+            <label htmlFor="login-email" className="block text-sm font-medium text-gray-300 mb-2">Email hoặc tên đăng nhập</label>
             <input
               id="login-email"
-              type="email"
+              type="text"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className={inputClass}
-              placeholder="nhap-email@example.com"
+              placeholder="email@example.com hoặc tên đăng nhập"
               required
               autoFocus
-              autoComplete="email"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
             />
           </div>
 

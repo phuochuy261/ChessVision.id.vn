@@ -141,7 +141,7 @@ export default function Friends() {
       <section className="rounded-2xl border border-white/10 bg-[#202020] p-4">
         <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#181818] px-3">
           <Search size={17} className="text-[#777]" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm theo tên hoặc email để kết bạn…" className="h-11 w-full bg-transparent text-sm outline-none" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm theo tên, tên đăng nhập hoặc email…" className="h-11 w-full bg-transparent text-sm outline-none" />
         </label>
         {results && (
           <ul className="mt-3 divide-y divide-white/[0.06]">

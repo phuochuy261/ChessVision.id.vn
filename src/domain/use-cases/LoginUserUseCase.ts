@@ -11,21 +11,24 @@ export class LoginUserUseCase {
     email: string;
     password: string;
   }): Promise<{ token: string; user: Omit<User, "passwordHash"> }> {
-    const email = input.email?.trim().toLowerCase();
+    // One field takes either the email or the login name.
+    const login = input.email?.trim().toLowerCase();
     const password = input.password;
 
-    if (!email || !password) {
-      throw new BadRequestError("Vui lòng nhập email và mật khẩu");
+    if (!login || !password) {
+      throw new BadRequestError("Vui lòng nhập email (hoặc tên đăng nhập) và mật khẩu");
     }
 
-    const user = await this.userRepository.findByEmail(email);
+    const user = login.includes("@")
+      ? await this.userRepository.findByEmail(login)
+      : await this.userRepository.findByUsername(login);
     if (!user) {
-      throw new UnauthorizedError("Email hoặc mật khẩu không đúng");
+      throw new UnauthorizedError("Tài khoản hoặc mật khẩu không đúng");
     }
 
     const ok = await verifyPassword(password, user.passwordHash);
     if (!ok) {
-      throw new UnauthorizedError("Email hoặc mật khẩu không đúng");
+      throw new UnauthorizedError("Tài khoản hoặc mật khẩu không đúng");
     }
 
     const token = signToken({ id: user.id, email: user.email });

@@ -11,6 +11,8 @@ generator client {
 model User {
   id           String   @id @default(uuid())
   email        String   @unique
+  /// Optional login name (lowercase); older accounts set it in Settings.
+  username     String?  @unique
   passwordHash String
   name         String
   avatarUrl    String?

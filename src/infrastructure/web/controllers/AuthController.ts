@@ -10,12 +10,28 @@ import { prisma } from "../../database/prisma";
 import { hashPassword, verifyPassword } from "../../auth/password";
 import { BadRequestError } from "../../../domain/errors/AppError";
 import crypto from "crypto";
+import { normalizeUsername, usernameProblem } from "../../../domain/usernames";
 
 const userRepository = new PrismaUserRepository();
 const registerUserUseCase = new RegisterUserUseCase(userRepository);
 const loginUserUseCase = new LoginUserUseCase(userRepository);
 
 export class AuthController {
+  /** Set or change the login name (accounts made before usernames existed). */
+  async updateUsername(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user?.id) throw new UnauthorizedError();
+      const username = normalizeUsername(req.body?.username);
+      const problem = usernameProblem(username);
+      if (problem) throw new BadRequestError(problem);
+      const taken = await userRepository.findByUsername(username);
+      if (taken && taken.id !== req.user.id) throw new BadRequestError("Tên đăng nhập đã có người dùng");
+      const user = await userRepository.update(req.user.id, { username });
+      const { passwordHash: _, ...rest } = user;
+      res.status(200).json({ status: "success", data: { user: { ...rest, isAdmin: isAdminEmail(user.email) } } });
+    } catch (err) { next(err); }
+  }
+
   async updateProfile(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       if (!req.user?.id) throw new UnauthorizedError();
@@ -99,8 +115,8 @@ export class AuthController {
 
   async register(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { email, password, name } = req.body;
-      const user = await registerUserUseCase.execute({ email, password, name });
+      const { email, password, name, username } = req.body;
+      const user = await registerUserUseCase.execute({ email, password, name, username });
       const token = signToken({ id: user.id, email: user.email });
 
       res.status(201).json({

@@ -15,7 +15,13 @@ export class PrismaUserRepository implements IUserRepository {
     });
   }
 
-  async create(data: { email: string; passwordHash: string; name: string; avatarUrl?: string }): Promise<User> {
+  async findByUsername(username: string): Promise<User | null> {
+    return prisma.user.findUnique({
+      where: { username },
+    });
+  }
+
+  async create(data: { email: string; passwordHash: string; name: string; username?: string; avatarUrl?: string }): Promise<User> {
     return prisma.user.create({
       data,
     });

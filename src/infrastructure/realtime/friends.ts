@@ -121,7 +121,7 @@ export function attachFriendsSocket(socket: Socket, identity: Identity) {
       const users = await prisma.user.findMany({
         where: {
           id: { not: userId! },
-          OR: [{ name: { contains: q, mode: "insensitive" } }, { email: q.toLowerCase() }],
+          OR: [{ name: { contains: q, mode: "insensitive" } }, { username: { startsWith: q.toLowerCase() } }, { email: q.toLowerCase() }],
         },
         select: { id: true, name: true, avatarUrl: true },
         take: 10,
