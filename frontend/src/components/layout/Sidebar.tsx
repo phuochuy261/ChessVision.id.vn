@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Bot, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Crown, FileText, Globe, GraduationCap, History, LayoutDashboard, LogIn, LogOut, Lock, Mail, Microscope, Puzzle, ScanLine, Settings, Shield, Trophy, UserRound, X, type LucideIcon } from 'lucide-react';
+import { BookOpen, Bot, Brain, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Crown, FileText, Globe, GraduationCap, History, LayoutDashboard, LogIn, LogOut, Lock, Mail, Microscope, Puzzle, ScanLine, Settings, Shield, Trophy, UserRound, X, type LucideIcon } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useActiveGameStatus } from '../../context/ActiveGameContext';
@@ -16,7 +16,8 @@ const entries: Entry[] = [
   { label: 'Tổng quan', icon: LayoutDashboard, to: '/dashboard' },
   { label: 'Chơi online', icon: Globe, to: '/online', match: (p) => p.startsWith('/online') },
   { label: 'Đấu giải', icon: Trophy, to: '/tournaments', match: (p) => p.startsWith('/tournaments') },
-  { label: 'Chơi với máy', icon: Bot, to: '/play/computer', match: (p) => p.startsWith('/play/') },
+  { label: 'Chơi với máy', icon: Bot, to: '/play/computer', match: (p) => p === '/play/computer' || p === '/play/two-player' },
+  { label: 'Tự luyện', icon: Brain, to: '/play/practice', match: (p) => p === '/play/practice' },
   {
     label: 'Học', icon: GraduationCap, id: 'learn', children: [
       { label: 'Khai cuộc', icon: BookOpen, to: '/openings' },
