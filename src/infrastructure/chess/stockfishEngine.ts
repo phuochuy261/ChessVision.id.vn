@@ -58,14 +58,14 @@ export class StockfishEngine {
         "node_modules",
         "stockfish",
         "bin",
-        "stockfish-18-lite-single.js"
+        "stockfish-19-lite-single.js"
       );
 
     // A native binary (stockfish.exe locally, /usr/games/stockfish in Docker) is several
     // times faster than the WASM build; use the bundled WASM when the binary is missing.
     let resolvedPath = enginePath;
     if (process.env.STOCKFISH_PATH && !fs.existsSync(enginePath)) {
-      resolvedPath = path.join(process.cwd(), "node_modules", "stockfish", "bin", "stockfish-18-lite-single.js");
+      resolvedPath = path.join(process.cwd(), "node_modules", "stockfish", "bin", "stockfish-19-lite-single.js");
     }
     const isNative = ![".js", ".mjs", ".cjs"].includes(path.extname(resolvedPath).toLowerCase());
     this.proc = spawn(isNative ? resolvedPath : process.execPath, isNative ? [] : [resolvedPath], {

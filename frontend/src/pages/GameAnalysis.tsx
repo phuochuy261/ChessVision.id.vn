@@ -702,7 +702,7 @@ function ReviewSummary({ moves, engine }: { moves: MoveData[]; engine?: string |
           <p className="text-[11px] leading-4 text-[#777]">Win% = 1 / (1 + 10^(−Eval/4)). Nhãn được tính từ mức sụt Win% theo Stockfish.</p>
         </div>
       </details>
-      <p className="mt-2 text-[11px] text-[#666]">Engine: {engine === 'online' ? 'Lichess Cloud' : 'Stockfish 18'}</p>
+      <p className="mt-2 text-[11px] text-[#666]">Engine: {engine === 'online' ? 'Lichess Cloud' : 'Stockfish 19'}</p>
     </div>
   );
 }

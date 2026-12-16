@@ -56,7 +56,7 @@ export default function Guide() {
           <p>Stockfish là chương trình đánh cờ mạnh nhất thế giới. ChessVision dùng nó để làm đối thủ, đưa gợi ý và chấm điểm nước đi. Bạn chọn bản dùng ở Tổng quan hoặc ngay trên trang chơi.</p>
           <div className="overflow-x-auto rounded-lg border border-white/[0.07]">
             <table className="w-full min-w-[520px] text-left text-[13px] leading-6">
-              <thead className="bg-white/[0.03] text-xs text-[#8a8a8a]"><tr><th className="px-3 py-2 font-medium"></th><th className="px-3 py-2 font-medium">Stockfish 18 · CPU máy bạn</th><th className="px-3 py-2 font-medium">Stockfish Cloud</th></tr></thead>
+              <thead className="bg-white/[0.03] text-xs text-[#8a8a8a]"><tr><th className="px-3 py-2 font-medium"></th><th className="px-3 py-2 font-medium">Stockfish 19 · CPU máy bạn</th><th className="px-3 py-2 font-medium">Stockfish Cloud</th></tr></thead>
               <tbody className="divide-y divide-white/[0.05]">
                 <tr><td className="px-3 py-2 text-[#8a8a8a]">Chạy ở đâu</td><td className="px-3 py-2">Ngay trong trình duyệt, bằng CPU máy bạn</td><td className="px-3 py-2">Kho phân tích sẵn của Lichess (hàng tỉ thế cờ đã được tính rất sâu)</td></tr>
                 <tr><td className="px-3 py-2 text-[#8a8a8a]">Tốc độ</td><td className="px-3 py-2">Nhanh, khoảng 0,5–2 giây mỗi nước tùy máy</td><td className="px-3 py-2">Gần như tức thì với thế cờ phổ biến (nhất là khai cuộc)</td></tr>
@@ -66,7 +66,7 @@ export default function Guide() {
               </tbody>
             </table>
           </div>
-          <p><b>Lần đầu dùng</b> bản CPU, trình duyệt tải bộ máy Stockfish khoảng 7 MB, sau đó lưu lại nên những lần sau không phải tải nữa. Cả hai bản đều <b>cần internet</b> để mở trang, ghép trận và lưu kết quả. Bản CPU chỉ không gửi từng thế cờ lên máy chủ để tính.</p>
+          <p><b>Lần đầu dùng</b> bản CPU, trình duyệt tải bộ máy Stockfish khoảng 2 MB, sau đó lưu lại nên những lần sau không phải tải nữa. Cả hai bản đều <b>cần internet</b> để mở trang, ghép trận và lưu kết quả. Bản CPU chỉ không gửi từng thế cờ lên máy chủ để tính.</p>
           <p>Khi máy tính, máy bạn có thể nóng lên một chút và tốn pin hơn (nhất là lúc phân tích cả ván). Nếu trình duyệt quá cũ không chạy được, ChessVision tự nhờ máy chủ tính thay. Cách đó chậm hơn vì máy chủ nhỏ và dùng chung cho mọi người.</p>
         </Section>
 
@@ -76,7 +76,7 @@ export default function Guide() {
             <li><b>Người mới · ~800:</b> hay đi nước ngẫu nhiên, phù hợp người mới học luật.</li>
             <li><b>Dễ · ~1000</b> và <b>Trung bình · ~1200:</b> thỉnh thoảng bỏ sót đòn, phù hợp người chơi phong trào.</li>
             <li><b>Nâng cao · ~1500:</b> ít sai, bắt lỗi treo quân rất nhanh.</li>
-            <li><b>Stockfish 18 · mạnh nhất ~3000+:</b> mạnh hơn mọi kiện tướng. Hãy dùng để kiểm tra một thế cờ hơn là để thắng.</li>
+            <li><b>Stockfish 19 · mạnh nhất ~3000+:</b> mạnh hơn mọi kiện tướng. Hãy dùng để kiểm tra một thế cờ hơn là để thắng.</li>
           </ul>
           <p>Ở chế độ <b>Tự luyện</b>, bật <b>Gợi ý</b> để thấy nước tốt nhất. Bạn vẫn đi quân bình thường trong lúc gợi ý đang được tính.</p>
         </Section>

@@ -47,7 +47,7 @@ const PAGES = [
         <li><h3>Mời bạn bè bằng link</h3><p>Tạo phòng, chọn màu quân và gửi link. Có thể xếp thế cờ riêng, chấp quân (chấp Hậu, chấp Xe) hoặc lấy thế cờ từ ảnh.</p></li>
         <li><h3>Đấu giải cờ vua</h3><p>Tạo giải hệ Thụy Sĩ, vòng tròn hoặc Arena, đặt mật khẩu, tính hệ số phụ như chess-results. Vô địch nhận huy hiệu trên hồ sơ.</p></li>
         <li><h3>Cờ vua 960 (Chess960)</h3><p>Biến thể Fischer Random: hàng quân sau xáo trộn ngẫu nhiên, không cần học khai cuộc.</p></li>
-        <li><h3>Đấu với máy Stockfish</h3><p>Năm mức độ từ người mới (~800) đến Stockfish 18 mạnh nhất, có premove và gợi ý nước đi.</p></li>
+        <li><h3>Đấu với máy Stockfish</h3><p>Năm mức độ từ người mới (~800) đến Stockfish 19 mạnh nhất, có premove và gợi ý nước đi.</p></li>
         <li><h3>Nhận diện bàn cờ từ ảnh</h3><p>Chụp hoặc dán ảnh bàn cờ, AI đọc ra thế cờ (FEN) để phân tích hoặc chơi tiếp.</p></li>
         <li><h3>Phân tích ván cờ</h3><p>Đánh giá từng nước: nước hay, sai lầm, sai lầm nghiêm trọng, độ chính xác và biểu đồ lợi thế.</p></li>
       </ul>

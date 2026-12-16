@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js';
 
 /**
- * Stockfish 18 (lite, single-threaded WASM) running in a Web Worker on the player's own CPU.
+ * Stockfish 19 (lite, single-threaded WASM) running in a Web Worker on the player's own CPU.
  * One engine is shared by the whole app; a new request stops the search in progress, so a
  * player who keeps moving never waits behind an outdated position.
  */
@@ -28,7 +28,7 @@ export interface AnalyzeOptions {
   noise?: number;
 }
 
-const ENGINE_URL = '/engine/stockfish-18-lite-single.js';
+const ENGINE_URL = '/engine/stockfish-19-lite-single.js';
 
 let worker: Worker | null = null;
 let ready: Promise<void> | null = null;
@@ -89,7 +89,7 @@ function boot(): Promise<void> {
   return ready;
 }
 
-/** Load the engine ahead of time (≈7 MB, cached by the browser after the first visit). */
+/** Load the engine ahead of time (≈2 MB, cached by the browser after the first visit). */
 export function preloadBrowserEngine() {
   void boot().catch(() => undefined);
 }

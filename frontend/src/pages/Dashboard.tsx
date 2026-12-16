@@ -206,7 +206,7 @@ export default function Dashboard() {
         <div className="flex items-center gap-2 text-xs">
           <span className="text-[#7d7d7d]">Engine</span>
           <div role="radiogroup" aria-label="Engine phân tích" className="inline-flex rounded-md border border-white/[0.08] p-0.5">
-            {([['offline', 'Stockfish 18', 'Chạy trên CPU máy bạn'], ['online', 'Cloud', 'Máy chủ tính giúp, nhẹ máy']] as const).map(([source, label, hint]) => (
+            {([['offline', 'Stockfish 19', 'Chạy trên CPU máy bạn'], ['online', 'Cloud', 'Máy chủ tính giúp, nhẹ máy']] as const).map(([source, label, hint]) => (
               <button key={source} type="button" role="radio" aria-checked={engineSource === source} title={hint} onClick={() => chooseEngine(source)}
                 className={`rounded px-2.5 py-1 font-semibold transition ${engineSource === source ? 'bg-white/[0.09] text-white' : 'text-[#888] hover:text-white'}`}>{label}</button>
             ))}

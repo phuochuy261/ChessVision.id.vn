@@ -15,7 +15,7 @@ const FEATURES = [
   { icon: Swords, title: 'Mời bạn bè bằng link', text: 'Tạo phòng, chọn màu quân và gửi link. Có thể xếp thế cờ riêng, chấp quân (chấp Hậu, chấp Xe) hoặc lấy thế cờ từ ảnh.', to: '/online' },
   { icon: Trophy, title: 'Đấu giải cờ vua', text: 'Tạo giải hệ Thụy Sĩ, vòng tròn hoặc Arena, đặt mật khẩu, tính hệ số phụ như chess-results. Vô địch nhận huy hiệu trên hồ sơ.', to: '/tournaments' },
   { icon: Dices, title: 'Cờ vua 960 (Chess960)', text: 'Biến thể Fischer Random: hàng quân sau xáo trộn ngẫu nhiên, không cần học khai cuộc. Chơi online hoặc mời bạn.', to: '/online' },
-  { icon: Bot, title: 'Đấu với máy Stockfish', text: 'Năm mức độ từ người mới (~800) đến Stockfish 18 mạnh nhất, có premove và gợi ý nước đi khi tự luyện.', to: '/play/computer' },
+  { icon: Bot, title: 'Đấu với máy Stockfish', text: 'Năm mức độ từ người mới (~800) đến Stockfish 19 mạnh nhất, có premove và gợi ý nước đi khi tự luyện.', to: '/play/computer' },
   { icon: Camera, title: 'Nhận diện bàn cờ từ ảnh', text: 'Chụp hoặc dán ảnh bàn cờ, AI đọc ra thế cờ (FEN) để bạn phân tích hoặc chơi tiếp từ vị trí đó.', to: '/recognition' },
   { icon: BarChart3, title: 'Phân tích ván cờ', text: 'Đánh giá từng nước: nước hay, sai lầm, sai lầm nghiêm trọng, độ chính xác và biểu đồ lợi thế.', to: '/dashboard' },
 ];

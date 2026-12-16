@@ -38,7 +38,7 @@ const BOT_LEVELS = [
   { id: 'easy', name: 'Dễ · 1000', skillLevel: 4, depth: 8, noise: 0.30 },
   { id: 'medium', name: 'Trung bình · 1200', skillLevel: 8, depth: 10, noise: 0.15 },
   { id: 'advanced', name: 'Nâng cao · 1500', skillLevel: 14, depth: 14, noise: 0.05 },
-  { id: 'stockfish', name: 'Stockfish 18 · mạnh nhất ~3000+', skillLevel: 20, depth: 18, noise: 0 },
+  { id: 'stockfish', name: 'Stockfish 19 · mạnh nhất ~3000+', skillLevel: 20, depth: 18, noise: 0 },
 ] as const;
 
 /** Castling rights a set-up position can have: king and rook still on their home squares. */
@@ -998,7 +998,7 @@ export default function PlayChess({ initialRecognitionMode = false, onlineSetup 
               {mode !== 'two-player' && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   <select value={engineSource} onChange={(e) => setEngineSource(e.target.value as 'offline' | 'online')} aria-label="Nguồn engine" className="h-8 min-w-0 flex-1 basis-full rounded-lg border border-border-dark bg-bg-panel-light px-2 text-xs font-bold text-white outline-none cursor-pointer">
-                    <option value="offline">Stockfish 18 · CPU máy bạn</option>
+                    <option value="offline">Stockfish 19 · CPU máy bạn</option>
                     <option value="online">Stockfish Cloud (~3200+)</option>
                   </select>
                   {vsComputer && engineSource === 'offline' && (
