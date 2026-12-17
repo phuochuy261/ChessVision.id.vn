@@ -105,10 +105,10 @@ export default function OnlineGame() {
   // Tab title shows whose turn it is (handy when the game is in a background tab).
   useEffect(() => {
     const original = document.title;
-    if (state?.status === 'playing') document.title = myTurn ? '● Đến lượt bạn — ChessVision' : 'Đang chờ đối thủ — ChessVision';
+    if (state?.status === 'playing') document.title = !myColor ? 'Đang xem ván đấu — ChessVision' : myTurn ? '● Đến lượt bạn — ChessVision' : 'Đang chờ đối thủ — ChessVision';
     else if (state?.status === 'ended') document.title = `Ván đã kết thúc (${state.result}) — ChessVision`;
     return () => { document.title = original; };
-  }, [myTurn, state?.status, state?.result]);
+  }, [myTurn, myColor, state?.status, state?.result]);
 
   // Phones: keep the screen on during a game, and buzz briefly when it becomes your turn.
   const playing = state?.status === 'playing';

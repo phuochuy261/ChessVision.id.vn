@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Check, Copy, Dices, Globe, LayoutGrid, Link2, Loader2, Pencil, Settings2, Shuffle, Swords, Users, X, Zap } from 'lucide-react';
 import { Chessboard } from 'react-chessboard';
 import { Card } from '../components/ui/Card';
+import LivePanel from '../components/online/LivePanel';
 import { Button } from '../components/ui/Button';
 import { useAuth } from '../context/AuthContext';
 import { formatTimeControl, PRESETS, request, speedOf, tcKey, useOnline, type TimeControl } from '../lib/online';
@@ -418,6 +419,8 @@ export default function OnlineLobby() {
           ? <>Bạn đang chơi với tư cách khách (<b className="text-[#aaa]">{me?.name || '…'}</b>). <Link to="/login" className="font-semibold text-[#a8ca82] hover:underline">Đăng nhập</Link> để lưu ván online vào lịch sử.</>
           : <>Ván online kết thúc sẽ được lưu vào lịch sử của bạn ở Dashboard.</>}
       </p>
+
+      <LivePanel meId={me?.id} />
 
       {customOpen && (
         <div className="fixed inset-0 z-[60] grid place-items-center bg-black/60 p-4 backdrop-blur-sm" onClick={() => setCustomOpen(false)}>

@@ -602,6 +602,39 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
 
     socket.on("lobby:stats", (ack) => reply(ack, lobbyStats()));
 
+    // Everyone: who is online right now and which games are being played (open one to watch).
+    socket.on("lobby:live", (ack) => {
+      const now = Date.now();
+      const users = new Map<string, { id: string; name: string; gameId: string | null }>();
+      let guests = 0;
+      const seenGuests = new Set<string>();
+      for (const [, s] of io.sockets.sockets) {
+        const who = s.data.identity as Identity | undefined;
+        if (!who) continue;
+        if (!who.userId) { if (!seenGuests.has(who.id)) { seenGuests.add(who.id); guests += 1; } continue; }
+        if (users.has(who.id)) continue;
+        const gameId = activeGameByPlayer.get(who.id);
+        users.set(who.id, { id: who.id, name: who.name, gameId: gameId && games.get(gameId)?.status === "playing" ? gameId : null });
+      }
+      const live = [...games.values()]
+        .filter((game) => game.status === "playing")
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, 30)
+        .map((game) => ({
+          id: game.id,
+          white: { name: game.white.name, userId: game.white.userId },
+          black: { name: game.black.name, userId: game.black.userId },
+          timeControl: game.timeControl,
+          variant: game.variant,
+          moves: plyOf(game),
+          fen: game.chess.fen(),
+          startedMinutesAgo: Math.floor((now - game.createdAt) / 60000),
+          tournament: game.tournament,
+        }));
+      const list = [...users.values()].sort((a, b) => Number(Boolean(a.gameId)) - Number(Boolean(b.gameId)) || a.name.localeCompare(b.name, "vi"));
+      reply(ack, { ok: true, users: list.slice(0, 100), totalUsers: list.length, guests, games: live });
+    });
+
     // Admin: every game being played right now (open one to watch it live).
     socket.on("admin:games", (ack) => {
       if (!identity.isAdmin) return reply(ack, { ok: false, error: "Chỉ admin mới xem được" });
