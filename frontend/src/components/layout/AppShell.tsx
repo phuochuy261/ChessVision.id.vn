@@ -59,14 +59,15 @@ function Shell({children}:{children:ReactNode}) {
   const colorText=(c:FriendChallenge['yourColor'])=>c==='w'?'bạn cầm Trắng':c==='b'?'bạn cầm Đen':'màu ngẫu nhiên';
   const loading=<div className="flex min-h-[50vh] items-center justify-center" role="status" aria-label="Đang tải"><div className="h-8 w-8 animate-spin rounded-full border-2 border-white/15 border-t-brand-primary"/></div>;
   return <div className="min-h-screen bg-bg-dark text-white">
-    {focus ? <>
-      <main className="mx-auto flex min-h-screen w-full max-w-[1600px] items-center px-3 py-3 sm:px-6"><div className="w-full"><Suspense fallback={loading}>{page}</Suspense></div></main>
-      <button type="button" onClick={fullscreen.toggle} className="fixed right-3 top-3 z-[60] rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-xs font-semibold text-[#ccc] backdrop-blur hover:text-white">Thoát toàn màn hình <kbd className="ml-1 font-mono text-[10px] text-[#888]">Esc</kbd></button>
-    </> : <>
-      <Navbar minimal={inGame} onMenuClick={()=>setMobileOpen(true)}/>{!inGame&&<Sidebar mobileOpen={mobileOpen} onMobileClose={()=>setMobileOpen(false)} collapsed={collapsed} onCollapsedChange={setCollapsed}/>}
-      <div className={`flex min-h-screen flex-col pt-14 transition-[padding] duration-200 ${inGame?'':`pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0 ${collapsed?'lg:pl-[68px]':'lg:pl-60'}`}`}><main className="mx-auto w-full max-w-[1440px] flex-1 px-3 py-3 sm:px-6 sm:py-4 lg:px-8"><Suspense fallback={loading}>{page}</Suspense></main><div className="px-4 sm:px-6 lg:px-8"><Footer/></div></div>
-      {!inGame&&<MobileTabBar onMore={()=>setMobileOpen(true)}/>}
-    </>}
+    {/* One tree for both modes: entering fullscreen must not remount the page (an online game would see it as leaving). */}
+    {!focus && <Navbar minimal={inGame} onMenuClick={()=>setMobileOpen(true)}/>}
+    {!focus && !inGame && <Sidebar mobileOpen={mobileOpen} onMobileClose={()=>setMobileOpen(false)} collapsed={collapsed} onCollapsedChange={setCollapsed}/>}
+    <div className={focus ? 'flex min-h-screen flex-col' : `flex min-h-screen flex-col pt-14 transition-[padding] duration-200 ${inGame?'':`pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0 ${collapsed?'lg:pl-[68px]':'lg:pl-60'}`}`}>
+      <main className={focus ? 'mx-auto flex w-full max-w-[1600px] flex-1 flex-col justify-center px-3 py-3 sm:px-6' : 'mx-auto w-full max-w-[1440px] flex-1 px-3 py-3 sm:px-6 sm:py-4 lg:px-8'}><Suspense fallback={loading}>{page}</Suspense></main>
+      {!focus && <div className="px-4 sm:px-6 lg:px-8"><Footer/></div>}
+    </div>
+    {focus && <button type="button" onClick={fullscreen.toggle} className="fixed right-3 top-3 z-[60] rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-xs font-semibold text-[#ccc] backdrop-blur hover:text-white">Thoát toàn màn hình <kbd className="ml-1 font-mono text-[10px] text-[#888]">Esc</kbd></button>}
+    {!focus && !inGame && <MobileTabBar onMore={()=>setMobileOpen(true)}/>}
     <ActiveGameNotice/>
     <AnalysisProgressToast/>
     <RecognitionProgressToast/>

@@ -37,8 +37,12 @@ interface Identity {
 interface Seat extends Identity {
   sockets: Set<string>;
   disconnectTimer: NodeJS.Timeout | null;
+  /** Short wait before a dropped connection counts as leaving (reload, fullscreen, network blip). */
+  blipTimer: NodeJS.Timeout | null;
   /** When an away player loses if they have not come back (ms epoch). */
   awayDeadline: number | null;
+  /** Times this player really left the site during the game. */
+  leaves: number;
 }
 
 type Variant = "standard" | "chess960" | "custom";
@@ -150,6 +154,10 @@ function seatLag(seat: { sockets: Set<string> }): number {
  * to think; after that the clock keeps running while they are away.
  */
 const RECONNECT_GRACE_MS = 30_000;
+/** A connection back within this long is a blip, not leaving. */
+const BLIP_MS = 5_000;
+/** Leaving the site more often than this during one game loses it on the spot. */
+const MAX_LEAVES = 3;
 const MAX_PAUSES = 2;
 const ENDED_GAME_TTL_MS = 30 * 60_000;
 const CHALLENGE_TTL_MS = 30 * 60_000;
@@ -230,6 +238,7 @@ function snapshot(game: LiveGame) {
   const seat = (s: Seat) => ({
     name: s.name, isGuest: !s.userId, connected: s.sockets.size > 0, pingMs: s.sockets.size ? seatLag(s) * 2 || null : null,
     awayMs: s.awayDeadline && game.status === "playing" ? Math.max(0, s.awayDeadline - now) : null,
+    leavesLeft: Math.max(0, MAX_LEAVES - s.leaves),
   });
   return {
     id: game.id,
@@ -363,7 +372,9 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     game.timer = null;
     for (const seat of [game.white, game.black]) {
       if (seat.disconnectTimer) clearTimeout(seat.disconnectTimer);
+      if (seat.blipTimer) clearTimeout(seat.blipTimer);
       seat.disconnectTimer = null;
+      seat.blipTimer = null;
       seat.awayDeadline = null;
       if (activeGameByPlayer.get(seat.id) === game.id) activeGameByPlayer.delete(seat.id);
     }
@@ -412,6 +423,8 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     ...identity,
     sockets: new Set([socketId]),
     disconnectTimer: null,
+    blipTimer: null,
+    leaves: 0,
     awayDeadline: null,
   });
 
@@ -427,8 +440,8 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     const id = crypto.randomUUID();
     const game: LiveGame = {
       id,
-      white: { ...white, sockets: new Set(), disconnectTimer: null, awayDeadline: null },
-      black: { ...black, sockets: new Set(), disconnectTimer: null, awayDeadline: null },
+      white: { ...white, sockets: new Set(), disconnectTimer: null, blipTimer: null, awayDeadline: null, leaves: 0 },
+      black: { ...black, sockets: new Set(), disconnectTimer: null, blipTimer: null, awayDeadline: null, leaves: 0 },
       chess: board,
       variant: setup.variant,
       startFen: board.fen(),
@@ -498,9 +511,33 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
     scheduleTimer(game);
   }
 
+  /**
+   * The player's last connection to the site dropped. Another page or tab of the site
+   * keeps them present; only closing the site counts. A connection back within BLIP_MS
+   * (reload, fullscreen, network hiccup) is ignored.
+   */
   function markDisconnected(game: LiveGame, color: Color) {
     const seat = seatOf(game, color);
-    if (seat.sockets.size > 0 || seat.disconnectTimer) return;
+    if (seat.sockets.size > 0 || seat.disconnectTimer || seat.blipTimer) return;
+    seat.blipTimer = setTimeout(() => {
+      seat.blipTimer = null;
+      if (game.status !== "playing" || seat.sockets.size > 0) return;
+      markAway(game, color);
+      broadcastState(game);
+    }, BLIP_MS);
+  }
+
+  /**
+   * Really gone. Leaves 1-2: clocks freeze for up to 30 s. Leave 3: the clock keeps
+   * running, 30 s to come back. Leave 4: the game is lost at once (no stalling).
+   */
+  function markAway(game: LiveGame, color: Color) {
+    const seat = seatOf(game, color);
+    seat.leaves += 1;
+    if (seat.leaves > MAX_LEAVES && plyOf(game) >= 2) {
+      void endGame(game, color === "w" ? "0-1" : "1-0", `${color === "w" ? "Trắng" : "Đen"} rời trận quá ${MAX_LEAVES} lần`);
+      return;
+    }
     seat.awayDeadline = Date.now() + RECONNECT_GRACE_MS;
     pauseGame(game, color, seat.awayDeadline, true);
     seat.disconnectTimer = setTimeout(() => {
@@ -515,14 +552,12 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
   /** A player is back in the game: cancel the forfeit and resume the clocks. */
   function markReturned(game: LiveGame, color: Color) {
     const seat = seatOf(game, color);
+    if (seat.blipTimer) clearTimeout(seat.blipTimer);
+    seat.blipTimer = null;
     if (seat.disconnectTimer) clearTimeout(seat.disconnectTimer);
     seat.disconnectTimer = null;
     seat.awayDeadline = null;
-    if (game.pause?.color === color) {
-      // A blip (page reload, switching between games) does not use up a pause.
-      if (game.pause.counted && Date.now() - game.pause.startedAt < 3000) game.pausesUsed[color] = Math.max(0, game.pausesUsed[color] - 1);
-      resumeGame(game);
-    }
+    if (game.pause?.color === color) resumeGame(game);
   }
 
   const onlineIds = () => {
@@ -584,6 +619,18 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       reply(ack, game && color ? activeSummary(game, color) : { gameId: null });
     });
     emitLobbyStats();
+
+    // Back on the site (any page, any tab): present in their game again.
+    {
+      const id = activeGameByPlayer.get(identity.id);
+      const game = id ? games.get(id) : undefined;
+      const color = game && game.status === "playing" ? colorOf(game, identity.id) : null;
+      if (game && color) {
+        seatOf(game, color).sockets.add(socket.id);
+        markReturned(game, color);
+        broadcastState(game);
+      }
+    }
 
     const activeGame = () => {
       const id = activeGameByPlayer.get(identity.id);
@@ -898,16 +945,12 @@ export function attachOnlineChess(httpServer: HttpServer, allowedOrigins: string
       broadcastState(game);
     });
 
-    // The player opened another page of the site: same as leaving the game.
+    // The player opened another page of the site: they stop receiving the board, but they
+    // are still here (the clock keeps running as normal). Only closing the site is leaving.
     socket.on("game:leave", (raw) => {
       const game = games.get(String(raw?.gameId || ""));
       if (!game) return;
       socket.leave(`game:${game.id}`);
-      const color = colorOf(game, identity.id);
-      if (!color || game.status !== "playing") return;
-      seatOf(game, color).sockets.delete(socket.id);
-      markDisconnected(game, color);
-      broadcastState(game);
     });
 
     socket.on("disconnect", () => {

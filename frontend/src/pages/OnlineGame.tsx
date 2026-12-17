@@ -61,8 +61,8 @@ export default function OnlineGame() {
     return () => { cancelled = true; };
   }, [connected, gameId, applyState]);
 
-  // Leaving this page (another page of the site) counts as leaving the game:
-  // the server pauses it and the player has 30 seconds to come back.
+  // Leaving this page only stops the board updates: the player is still on the site, so the
+  // game goes on as normal. Only closing the site (every tab) counts as leaving.
   useEffect(() => () => { socket.emit('game:leave', { gameId }); }, [socket, gameId]);
 
   useEffect(() => {
@@ -423,6 +423,11 @@ export default function OnlineGame() {
             </div>
             <div className="mt-3 hidden lg:block"><FullscreenButton className="w-full justify-center" /></div>
             {!connected && <div className="mt-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">Mất kết nối, đang kết nối lại… Hãy quay lại trong 30 giây để không bị xử thua.</div>}
+            {state.status === 'playing' && myColor && (seat(myColor).leavesLeft ?? 3) < 3 && (
+              <div className="mt-3 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-[#aaa]">
+                Bạn đã rời trận {3 - (seat(myColor).leavesLeft ?? 3)}/3 lần. {seat(myColor).leavesLeft === 0 ? 'Rời thêm lần nữa sẽ bị xử thua ngay.' : 'Rời quá 3 lần sẽ bị xử thua ngay.'}
+              </div>
+            )}
             {opponentAway && <OpponentAway seconds={opponentAway.seconds} paused={opponentAway.paused} />}
             {state.status === 'playing' && state.clock.firstMoveDeadlineMs != null && (
               <div className="mt-3 rounded-lg border border-sky-400/30 bg-sky-400/10 px-3 py-2 text-xs text-sky-200">

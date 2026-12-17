@@ -85,7 +85,14 @@ export default function Guide() {
           <ul className="list-disc space-y-1 pl-5">
             <li><b>Thể thức:</b> viết theo dạng phút + giây cộng thêm mỗi nước. Ví dụ 3+2 là mỗi bên 3 phút, đi xong một nước được cộng 2 giây. Bullet dưới 3 phút, Blitz 3–8 phút, Rapid từ 10 phút.</li>
             <li><b>Nước đầu tiên</b> phải đi trong thời hạn hiện ở panel bên phải, nếu không ván bị hủy (trong giải đấu thì bị xử thua).</li>
-            <li><b>Rời trận hoặc mất mạng:</b> bạn có 30 giây để quay lại. Lần rời đầu tiên trận được tạm dừng, đồng hồ đứng yên. Đối thủ chỉ thấy thông báo ở panel bên phải, bàn cờ không bị che.</li>
+            <li><b>Xem trang khác, đổi tab, bấm F11:</b> không sao cả, không bị tính là rời trận (đồng hồ vẫn chạy bình thường). Quay lại ván bằng thông báo "Bạn đang có trận đấu dở".</li>
+            <li><b>Rời trận</b> là đóng hẳn ChessVision (tắt mọi tab) hoặc mất mạng quá 5 giây. Mỗi lần rời bạn có 30 giây để quay lại, nếu không sẽ bị xử thua.
+              <ul className="mt-1 list-[circle] space-y-0.5 pl-5">
+                <li>Lần 1 và 2: trận tạm dừng, đồng hồ hai bên đứng yên.</li>
+                <li>Lần 3: không tạm dừng nữa, đồng hồ của bạn vẫn chạy.</li>
+                <li>Lần 4: xử thua ngay, để không ai câu giờ.</li>
+              </ul>
+              Đối thủ chỉ thấy thông báo ở panel bên phải, bàn cờ không bị che.</li>
             <li><b>Premove:</b> đi trước nước của mình khi chưa đến lượt. Chuột phải hoặc chạm ô trống để hủy.</li>
             <li><b>Trong lúc đấu</b>, menu bên trái được ẩn đi để bạn tập trung. Nếu bạn mở ChessVision ở một tab khác, các công cụ có máy hỗ trợ (phân tích, chơi với máy, khai cuộc, nhận diện) ở tab đó bị khóa cho tới khi ván kết thúc, để ván đấu công bằng.</li>
           </ul>

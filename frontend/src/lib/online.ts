@@ -18,6 +18,8 @@ export interface OnlineSeat {
   pingMs?: number | null;
   /** Left the game: ms until they lose if they do not come back. */
   awayMs?: number | null;
+  /** How many more times this player may leave the site before losing on the spot. */
+  leavesLeft?: number;
 }
 
 export interface OnlineState {
